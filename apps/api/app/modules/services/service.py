@@ -164,6 +164,8 @@ class ServiceManager:
         if proof_photo:
             updates["proof_photo"] = proof_photo
         request = await self.repo.update_request(request, updates)
+        if new_status == ServiceRequestStatus.COMPLETED:
+            await self._notify_member_request_completed(request, service)
         if self.audit_repo:
             await self.audit_repo.record(
                 entity_name="service_requests",
@@ -173,6 +175,94 @@ class ServiceManager:
             )
             await self.repo.session.commit()
         return await self._to_read(request, service)
+
+    async def _notify_member_request_completed(self, request, service) -> None:
+        """In-app alert for the senior and linked family when a service job is closed."""
+        from app.modules.access.repository import AccessRepository
+        from app.modules.notifications.models import NotificationPriority
+        from app.modules.notifications.repository import NotificationRepository
+        from app.modules.seniors.repository import SeniorRepository
+
+        senior_id = getattr(request, "senior_id", None)
+        if not senior_id:
+            return
+        service_name = (service.name if service and service.name else None) or "Service"
+        title = "Service completed"
+        action_ref = f"service_request:{request.id}"
+        access_repo = AccessRepository(self.repo.session)
+        notification_repo = NotificationRepository(self.repo.session)
+        senior = await SeniorRepository(self.repo.session).get_by_id(senior_id)
+        senior_name = _person_name(getattr(senior, "first_name", None), getattr(senior, "last_name", None)) or "your member"
+        if senior and getattr(senior, "user_id", None):
+            await notification_repo.create(
+                user_id=senior.user_id,
+                title=title,
+                message=f"{service_name} is marked complete. You can review it in your membership services.",
+                priority=NotificationPriority.INFO,
+                action_ref=action_ref,
+            )
+        for user_id in await access_repo.list_family_user_ids_for_senior(senior_id):
+            if senior and user_id == getattr(senior, "user_id", None):
+                continue
+            await notification_repo.create(
+                user_id=user_id,
+                title=title,
+                message=f"{service_name} for {senior_name} is marked complete.",
+                priority=NotificationPriority.INFO,
+                action_ref=action_ref,
+            )
+
+    async def complete_from_job(
+        self,
+        *,
+        request_id=None,
+        senior_id=None,
+        service_slug: str | None = None,
+        proof_photo: str | None = None,
+        actor=None,
+    ) -> None:
+        """Mark the member request completed when field staff close a visit or delivery."""
+        request = await self._find_closable_request_for_job(
+            request_id=request_id,
+            senior_id=senior_id,
+            service_slug=service_slug,
+        )
+        if request is None:
+            return
+        if request.status in (ServiceRequestStatus.COMPLETED, ServiceRequestStatus.CANCELLED):
+            return
+        await self.update_request_status(
+            request.id,
+            ServiceRequestStatus.COMPLETED,
+            actor=actor,
+            proof_photo=proof_photo,
+        )
+
+    async def _find_closable_request_for_job(self, *, request_id=None, senior_id=None, service_slug: str | None = None):
+        from sqlalchemy import select
+
+        from app.modules.services.models import Service, ServiceRequest
+
+        if request_id:
+            request = await self.repo.get_request_by_id(request_id)
+            if request:
+                return request
+        if not senior_id or not service_slug:
+            return None
+        result = await self.repo.session.execute(
+            select(ServiceRequest)
+            .join(Service, ServiceRequest.service_id == Service.id)
+            .where(
+                ServiceRequest.senior_id == senior_id,
+                Service.slug == service_slug,
+                ServiceRequest.status.notin_(
+                    (ServiceRequestStatus.COMPLETED, ServiceRequestStatus.CANCELLED)
+                ),
+            )
+            .order_by(ServiceRequest.created_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
 
     async def assign_request(self, request_id, care_manager_ids, *, actor=None) -> ServiceRequestRead:
         from app.modules.care.repository import CareManagerRepository
@@ -634,6 +724,7 @@ class ServiceManager:
                 await visit_repo.create(
                     senior_id=request.senior_id,
                     care_manager_id=assignee.id,
+                    service_request_id=request.id,
                     status=VisitStatus.SCHEDULED,
                     scheduled_at=now,
                     notes=request.notes,

@@ -7,7 +7,7 @@ import { cardSurface, colors, radius, spacing, tones, typography } from '@/const
 import { getSectionState } from '@/features/home/selectors/homeViewModel';
 import { deliveryExecutiveShareHref, deliverySlugFromTitle, isDeliveryTrackable } from '@/features/deliveries/selectors';
 import { mapsNavigationUrl, parseDeliveryDestination } from '@/features/profile/deliveryDestination';
-import { requiresProofPhoto } from '@/features/services/servicePolicy';
+import { requiresProofPhoto, usesCreditExpense } from '@/features/services/servicePolicy';
 import { ProofPhotoField } from './ProofPhotoField';
 import { displayRequestNotes, requestNotesTitle } from './requestNotes';
 import { formatLongDate, formatTime } from '@/utils/date';
@@ -135,7 +135,12 @@ export function StaffDeliveryDetailScreen() {
                   />
                   ) : null}
                   {requiresProofPhoto(delivery.serviceSlug ?? deliverySlugFromTitle(delivery.title)) ? (
-                    <ProofPhotoField value={proofPhoto} onChange={setProofPhoto} required />
+                    <ProofPhotoField
+                      value={proofPhoto}
+                      onChange={setProofPhoto}
+                      required
+                      serviceSlug={delivery.serviceSlug ?? deliverySlugFromTitle(delivery.title)}
+                    />
                   ) : null}
                   <PrimaryButton
                     label="Mark Completed"
@@ -147,9 +152,12 @@ export function StaffDeliveryDetailScreen() {
               {delivery.status !== 'FAILED' && delivery.status !== 'COMPLETED' ? (
                 <SecondaryButton label="Mark Failed" onPress={() => void setStatus('FAILED')} />
               ) : null}
-              {delivery.status === 'COMPLETED' && delivery.serviceRequestId ? (
+              {delivery.status === 'COMPLETED' &&
+              delivery.serviceRequestId &&
+              usesCreditExpense(delivery.serviceSlug ?? deliverySlugFromTitle(delivery.title)) ? (
                 <ExpenseSubmitForm
                   serviceRequestId={delivery.serviceRequestId}
+                  serviceSlug={delivery.serviceSlug ?? deliverySlugFromTitle(delivery.title)}
                   title={delivery.title || 'Service expense'}
                 />
               ) : null}

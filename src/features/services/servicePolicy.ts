@@ -93,6 +93,12 @@ export function requiresProofPhoto(slug: string | null | undefined): boolean {
   return getServicePolicy(slug)?.photoRequired === true;
 }
 
+const LAB_REPORT_SLUGS = new Set(['health-check', 'monthly-blood-test', 'lab-testing']);
+
+export function usesLabReportProof(slug: string | null | undefined): boolean {
+  return Boolean(slug && LAB_REPORT_SLUGS.has(slug));
+}
+
 export function policyRoleForStaffKind(staffKind: string | null | undefined): PolicyRole | null {
   if (isServiceCompanionKind(staffKind)) {
     return 'SERVICE_COMPANION';
@@ -204,4 +210,37 @@ export function dispatchModeFor(slug: string | null | undefined): DispatchMode {
     return 'take_or_assign';
   }
   return 'assign_sc_only';
+}
+
+/** CCTV has no spend-against-credit flow. */
+const NO_CREDIT_SLUGS = new Set(['cctv']);
+
+/** Only Emergency Support spends the Emergency Credit pot. */
+const EMERGENCY_CREDIT_SLUGS = new Set(['emergency-sos']);
+
+export function usesEmergencyCredit(slug: string | null | undefined): boolean {
+  return Boolean(slug && EMERGENCY_CREDIT_SLUGS.has(slug));
+}
+
+/** All catalogue services except Emergency + CCTV use Service Credit. */
+export function usesServiceCredit(slug: string | null | undefined): boolean {
+  if (!slug || NO_CREDIT_SLUGS.has(slug) || usesEmergencyCredit(slug)) {
+    return false;
+  }
+  return getServicePolicy(slug) != null || MARKETPLACE_SERVICES.some((item) => item.id === slug);
+}
+
+/** Field/admin can submit an expense for admin approval against the right pot. */
+export function usesCreditExpense(slug: string | null | undefined): boolean {
+  return usesServiceCredit(slug) || usesEmergencyCredit(slug);
+}
+
+export function creditPotLabel(slug: string | null | undefined): 'Service Credit' | 'Emergency Credit' | null {
+  if (usesEmergencyCredit(slug)) {
+    return 'Emergency Credit';
+  }
+  if (usesServiceCredit(slug)) {
+    return 'Service Credit';
+  }
+  return null;
 }

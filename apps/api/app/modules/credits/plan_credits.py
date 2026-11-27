@@ -13,6 +13,24 @@ DEFAULT_INITIAL_EMERGENCY_CREDIT = Decimal("15000.00")
 # Membership catalogue services that spend Emergency Credit.
 EMERGENCY_SERVICE_SLUGS = frozenset({"emergency-sos"})
 
+# Services with no credit deduction flow (dashboard / included monitoring).
+NO_CREDIT_SERVICE_SLUGS = frozenset({"cctv"})
+
+
+def uses_emergency_credit(slug: str | None) -> bool:
+    return (slug or "").strip().lower() in EMERGENCY_SERVICE_SLUGS
+
+
+def uses_service_credit(slug: str | None) -> bool:
+    key = (slug or "").strip().lower()
+    if not key or key in NO_CREDIT_SERVICE_SLUGS or key in EMERGENCY_SERVICE_SLUGS:
+        return False
+    return True
+
+
+def uses_credit_expense(slug: str | None) -> bool:
+    return uses_service_credit(slug) or uses_emergency_credit(slug)
+
 
 def as_money(value: Any, fallback: Decimal) -> Decimal:
     if value is None:

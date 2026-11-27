@@ -271,6 +271,21 @@ async def test_service_and_emergency_deduction_after_admin_approval(client):
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "APPROVED"
 
+    senior_inbox = await client.get(
+        "/api/v1/notifications/",
+        headers=senior,
+        params={"limit": 20, "offset": 0},
+    )
+    assert senior_inbox.status_code == 200, senior_inbox.text
+    credit_notes = [
+        item
+        for item in senior_inbox.json()["items"]
+        if item.get("title") == "Credits deducted" and "₹350" in (item.get("message") or "")
+    ]
+    assert credit_notes, senior_inbox.text
+    assert "Service Credit" in credit_notes[0]["message"]
+    assert credit_notes[0].get("action_ref") == f"credits:{grocery_expense.json()['id']}"
+
     after_service = (await client.get("/api/v1/credits/balances", headers=senior)).json()
     assert after_service["service"]["available_balance"] == 2150
     assert after_service["service"]["spent_amount"] == 350

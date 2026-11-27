@@ -181,6 +181,7 @@ describe('care manager mapping and labels', () => {
       visitId: 'visit-1',
       summary: 'All good',
       issuesNoted: 'None',
+      proofPhoto: null,
     });
     expect(visitDetailHref('visit-1')).toEqual({
       pathname: '/care/visits/[id]',

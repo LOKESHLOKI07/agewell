@@ -11,6 +11,7 @@ import { ADD_ON_SERVICES } from '@/features/services/addOnServiceCatalog';
 import { ProofPhotoField } from '@/features/care/ProofPhotoField';
 import { assignableCareAssociates } from '@/features/care/serviceCompanionServices';
 import { isServiceCompanionKind } from '@/features/care/staffKind';
+import { ExpenseSubmitForm } from '@/features/credits/ExpenseSubmitForm';
 import { MARKETPLACE_SERVICES } from '@/features/services/serviceCatalog';
 import {
   needsServiceCompanionDispatch,
@@ -19,6 +20,7 @@ import {
   roleCanFinish,
   SERVICE_POLICY_OPTIONS,
   shouldAutoAssignStanding,
+  usesCreditExpense,
   usesDeliveryJob,
 } from '@/features/services/servicePolicy';
 import { AdminCollection } from './components/AdminCollection';
@@ -666,6 +668,7 @@ export function AdminServiceRequestsScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingComplete, setPendingComplete] = useState<ServiceRequest | null>(null);
   const [proofPhoto, setProofPhoto] = useState<string | null>(null);
+  const [pendingExpense, setPendingExpense] = useState<ServiceRequest | null>(null);
   const [pendingAssign, setPendingAssign] = useState<ServiceRequest | null>(null);
   const [autoAssigningId, setAutoAssigningId] = useState<string | null>(null);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
@@ -808,8 +811,13 @@ export function AdminServiceRequestsScreen() {
       {pendingComplete ? (
         <View style={styles.toolbarCard}>
           <Text style={styles.metricLabel}>Complete {pendingComplete.serviceName}</Text>
-          <Text style={styles.metricHint}>This service needs a proof photo before it can be closed.</Text>
-          <ProofPhotoField value={proofPhoto} onChange={setProofPhoto} required />
+          <Text style={styles.metricHint}>This service needs a proof photo or report file before it can be closed.</Text>
+          <ProofPhotoField
+            value={proofPhoto}
+            onChange={setProofPhoto}
+            required
+            serviceSlug={pendingComplete.serviceSlug}
+          />
           <PrimaryButton
             label="Confirm complete"
             loading={update.isPending}
@@ -824,8 +832,13 @@ export function AdminServiceRequestsScreen() {
                 {
                   onError: (error) => setFormError(getAdminErrorMessage(error)),
                   onSuccess: () => {
+                    const completed = pendingComplete;
                     setPendingComplete(null);
                     setProofPhoto(null);
+                    if (usesCreditExpense(completed.serviceSlug)) {
+                      setPendingExpense(completed);
+                      setSuccessMessage('Marked complete. Submit the bill amount for credit deduction, or skip.');
+                    }
                   },
                 },
               );
@@ -837,6 +850,25 @@ export function AdminServiceRequestsScreen() {
               setPendingComplete(null);
               setProofPhoto(null);
             }}
+          />
+        </View>
+      ) : null}
+      {pendingExpense && !pendingComplete ? (
+        <View style={styles.toolbarCard}>
+          <Text style={styles.metricLabel}>Credit for {pendingExpense.serviceName}</Text>
+          <Text style={styles.metricHint}>
+            Submit the actual amount so it can be approved against the member’s Service Credit. Skip if there was no bill.
+          </Text>
+          <ExpenseSubmitForm
+            serviceRequestId={pendingExpense.id}
+            serviceSlug={pendingExpense.serviceSlug}
+            title={pendingExpense.serviceName || 'Service expense'}
+            allowSkip
+            onSubmitted={() => {
+              setPendingExpense(null);
+              setSuccessMessage('Expense submitted for credit approval.');
+            }}
+            onSkip={() => setPendingExpense(null)}
           />
         </View>
       ) : null}
@@ -1007,7 +1039,20 @@ export function AdminServiceRequestsScreen() {
                       setProofPhoto(null);
                       return;
                     }
-                    update.mutate({ id: item.id, status: next }, { onError: (error) => setFormError(getAdminErrorMessage(error)) });
+                    update.mutate(
+                      { id: item.id, status: next },
+                      {
+                        onError: (error) => setFormError(getAdminErrorMessage(error)),
+                        onSuccess: () => {
+                          if (next === 'COMPLETED' && usesCreditExpense(item.serviceSlug)) {
+                            setPendingExpense(item);
+                            setSuccessMessage(
+                              'Marked complete. Submit the bill amount for credit deduction, or skip.',
+                            );
+                          }
+                        },
+                      },
+                    );
                   }}
                 />
               ),

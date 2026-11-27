@@ -25,6 +25,7 @@ import {
 } from './selectors';
 import { parseStaffKind } from './staffKind';
 import {
+  activeServiceCompanionVisits,
   asDeliveryList,
   asVisitList,
   deliveryToStaffScheduleItem,
@@ -40,41 +41,51 @@ export function StaffTasksScreen() {
   const [tab, setTab] = useState<TaskFilter>('all');
   const profile = useCareManagerProfile();
   const staffKind = parseStaffKind(profile.data?.staffKind);
-  const isDelivery = staffKind === 'DELIVERY_EXECUTIVE';
+  const isServiceCompanion = staffKind === 'DELIVERY_EXECUTIVE';
   const config = staffHomeConfig(staffKind);
   const visitsQuery = useCareManagerTodayVisits();
   const deliveriesQuery = useDeliveries();
-  const dispatchQueue = useCareDispatchQueue(!isDelivery);
+  const dispatchQueue = useCareDispatchQueue(!isServiceCompanion);
 
-  const visits = asVisitList(visitsQuery.data?.items);
+  const visits = isServiceCompanion
+    ? activeServiceCompanionVisits(visitsQuery.data?.items)
+    : asVisitList(visitsQuery.data?.items);
   const deliveries = asDeliveryList(deliveriesQuery.data?.items);
   const myId = profile.data?.id;
   const awaiting = useMemo(() => {
-    if (isDelivery) return [];
+    if (isServiceCompanion) return [];
     return (dispatchQueue.data?.items ?? []).filter(
       (item) => item.awaitingDispatch !== false && (!myId || !item.dispatcherId || item.dispatcherId === myId),
     );
-  }, [dispatchQueue.data?.items, isDelivery, myId]);
+  }, [dispatchQueue.data?.items, isServiceCompanion, myId]);
   const dispatchItems = useMemo(
     () => awaiting.map(dispatchRequestToStaffScheduleItem),
     [awaiting],
   );
 
   const allItems = useMemo(() => {
-    if (isDelivery) {
-      return deliveries.map(deliveryToStaffScheduleItem);
+    if (isServiceCompanion) {
+      return [
+        ...deliveries.map(deliveryToStaffScheduleItem),
+        ...visits.map((visit) => visitToStaffScheduleItem(visit, config.itemPrefix)),
+      ];
     }
     return [
       ...dispatchItems,
       ...visits.map((visit) => visitToStaffScheduleItem(visit, config.itemPrefix)),
     ];
-  }, [config.itemPrefix, deliveries, dispatchItems, isDelivery, visits]);
+  }, [config.itemPrefix, deliveries, dispatchItems, isServiceCompanion, visits]);
 
   const pendingItems = useMemo(() => {
-    if (isDelivery) {
-      return deliveries
-        .filter((item) => PENDING_DELIVERY_STATUSES.has(item.status))
-        .map(deliveryToStaffScheduleItem);
+    if (isServiceCompanion) {
+      return [
+        ...deliveries
+          .filter((item) => PENDING_DELIVERY_STATUSES.has(item.status))
+          .map(deliveryToStaffScheduleItem),
+        ...visits
+          .filter((visit) => PENDING_VISIT_STATUSES.has(visit.status))
+          .map((visit) => visitToStaffScheduleItem(visit, config.itemPrefix)),
+      ];
     }
     return [
       ...dispatchItems,
@@ -82,26 +93,32 @@ export function StaffTasksScreen() {
         .filter((visit) => PENDING_VISIT_STATUSES.has(visit.status))
         .map((visit) => visitToStaffScheduleItem(visit, config.itemPrefix)),
     ];
-  }, [config.itemPrefix, deliveries, dispatchItems, isDelivery, visits]);
+  }, [config.itemPrefix, deliveries, dispatchItems, isServiceCompanion, visits]);
 
   const completedItems = useMemo(() => {
-    if (isDelivery) {
-      return deliveries
-        .filter((item) => COMPLETED_DELIVERY_STATUSES.has(item.status))
-        .map(deliveryToStaffScheduleItem);
+    if (isServiceCompanion) {
+      return [
+        ...deliveries
+          .filter((item) => COMPLETED_DELIVERY_STATUSES.has(item.status))
+          .map(deliveryToStaffScheduleItem),
+        ...visits
+          .filter((visit) => COMPLETED_VISIT_STATUSES.has(visit.status))
+          .map((visit) => visitToStaffScheduleItem(visit, config.itemPrefix)),
+      ];
     }
     return visits
       .filter((visit) => COMPLETED_VISIT_STATUSES.has(visit.status))
       .map((visit) => visitToStaffScheduleItem(visit, config.itemPrefix));
-  }, [config.itemPrefix, deliveries, isDelivery, visits]);
+  }, [config.itemPrefix, deliveries, isServiceCompanion, visits]);
 
   const filtered =
     tab === 'pending' ? pendingItems : tab === 'completed' ? completedItems : allItems;
 
-  const query = isDelivery ? deliveriesQuery : visitsQuery;
   const state = getSectionState({
-    isPending: query.isPending || (!isDelivery && dispatchQueue.isPending),
-    isError: query.isError,
+    isPending:
+      visitsQuery.isPending ||
+      (isServiceCompanion ? deliveriesQuery.isPending : dispatchQueue.isPending),
+    isError: visitsQuery.isError || (isServiceCompanion && deliveriesQuery.isError),
     isEmpty: filtered.length === 0,
   });
 
@@ -116,20 +133,25 @@ export function StaffTasksScreen() {
       <CareScreen
         title="My Tasks"
         subtitle={
-          isDelivery
-            ? 'Deliveries assigned to you today.'
+          isServiceCompanion
+            ? 'Deliveries and errand jobs assigned to you today.'
             : 'Visits and Service Companion handoffs assigned to you.'
         }
       >
-        {!isDelivery ? <CareDispatchQueue /> : null}
+        {!isServiceCompanion ? <CareDispatchQueue /> : null}
         <View style={styles.tabs}>
           <PillTabs value={tab} options={options} onChange={setTab} accessibilityLabel="Task filters" />
         </View>
         <CareQueryView
           state={state}
-          error={query.error}
-          onRetry={() => void query.refetch()}
-          loadingMessage={isDelivery ? 'Loading deliveries...' : 'Loading tasks...'}
+          error={visitsQuery.error ?? (isServiceCompanion ? deliveriesQuery.error : undefined)}
+          onRetry={() => {
+            void visitsQuery.refetch();
+            if (isServiceCompanion) {
+              void deliveriesQuery.refetch();
+            }
+          }}
+          loadingMessage={isServiceCompanion ? 'Loading jobs...' : 'Loading tasks...'}
           emptyIcon={config.emptyIcon}
           emptyTitle={
             tab === 'completed' ? 'No completed tasks' : tab === 'pending' ? 'No pending tasks' : config.emptyTitle
@@ -143,11 +165,11 @@ export function StaffTasksScreen() {
               if (item.kind === 'dispatch') {
                 return;
               }
-              if (isDelivery) {
+              if (item.kind === 'delivery') {
                 router.push(deliveryDetailHref(item.id) as unknown as Href);
-              } else {
-                router.push(visitDetailHref(item.id) as unknown as Href);
+                return;
               }
+              router.push(visitDetailHref(item.id) as unknown as Href);
             }}
           />
         </CareQueryView>

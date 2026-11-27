@@ -3,11 +3,13 @@ import { staffHomeConfig } from '../staffHomeConfig';
 import { parseStaffKind, STAFF_KIND_LABELS } from '../staffKind';
 import { summarizeCareToday } from '../selectors';
 import {
+  buildServiceCompanionJobSummary,
   buildVisitStaffSummary,
   staffVisitStatusPresentation,
   visitToStaffScheduleItem,
 } from '../staffHomeModel';
 import type { Visit } from '@/features/home/types/home';
+import type { Delivery } from '../types';
 
 describe('staffKind', () => {
   it('defaults unknown values to care manager', () => {
@@ -35,8 +37,8 @@ describe('staffKind', () => {
     expect(staffHomeConfig('CARE_MANAGER').viewAllHref).toBe('/(care)/tasks');
     expect(staffHomeConfig('COMPANION').summary.primary).toBe('Assigned');
     expect(staffHomeConfig('COMPANION').viewAllHref).toBe('/(care)/tasks');
-    expect(staffHomeConfig('DELIVERY_EXECUTIVE').summary.primary).toBe('Deliveries');
-    expect(staffHomeConfig('DELIVERY_EXECUTIVE').listTitle).toBe("Today's Deliveries");
+    expect(staffHomeConfig('DELIVERY_EXECUTIVE').summary.primary).toBe('Jobs');
+    expect(staffHomeConfig('DELIVERY_EXECUTIVE').listTitle).toBe("Today's Jobs");
     expect(staffHomeConfig('DELIVERY_EXECUTIVE').viewAllHref).toBe('/(care)/tasks');
   });
 });
@@ -115,5 +117,59 @@ describe('staff home selectors', () => {
     expect(item.statusLabel).toBe('In Progress');
     expect(item.statusTone).toBe('safe');
     expect(staffVisitStatusPresentation('SCHEDULED')).toEqual({ label: 'Upcoming', tone: 'info' });
+  });
+
+  it('counts visit handoffs on the service companion home summary', () => {
+    const deliveries: Delivery[] = [
+      {
+        id: 'd1',
+        careManagerId: 'sc',
+        seniorId: 's1',
+        serviceRequestId: null,
+        title: 'Grocery',
+        customerName: 'A',
+        location: null,
+        status: 'PENDING',
+        scheduledAt: null,
+        serviceSlug: 'grocery',
+        requestNotes: null,
+        listPhoto: null,
+      },
+    ];
+    const errandVisits: Visit[] = [
+      {
+        id: 'v1',
+        seniorId: 's2',
+        careManagerId: 'sc',
+        employeeId: null,
+        careManagerName: null,
+        status: 'SCHEDULED',
+        scheduledAt: '2026-09-02T11:00:00.000Z',
+        startedAt: null,
+        completedAt: null,
+        notes: null,
+        serviceSlug: 'small-errands',
+      },
+      {
+        id: 'v2',
+        seniorId: 's3',
+        careManagerId: 'sc',
+        employeeId: null,
+        careManagerName: null,
+        status: 'CANCELLED',
+        scheduledAt: null,
+        startedAt: null,
+        completedAt: null,
+        notes: null,
+        serviceSlug: 'small-errands',
+      },
+    ];
+    const stats = buildServiceCompanionJobSummary(
+      staffHomeConfig('DELIVERY_EXECUTIVE'),
+      deliveries,
+      errandVisits,
+    );
+    expect(stats.map((stat) => stat.value)).toEqual([2, 0, 2, 0]);
+    expect(visitToStaffScheduleItem(errandVisits[0], 'Job').title).toContain('Small Errands');
   });
 });

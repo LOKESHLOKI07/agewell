@@ -142,6 +142,7 @@ export function toVisit(payload: unknown): Visit {
     completedAt: asOptionalString(data.completed_at),
     notes: asOptionalString(data.notes),
     serviceSlug: asOptionalString(data.service_slug),
+    serviceRequestId: asOptionalString(data.service_request_id),
   };
 }
 

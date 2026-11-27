@@ -110,6 +110,7 @@ export function toVisitReport(payload: unknown): VisitReport {
     visitId: asId(data.visit_id, 'report.visit_id'),
     summary: asOptionalString(data.summary),
     issuesNoted: asOptionalString(data.issues_noted),
+    proofPhoto: asOptionalString(data.proof_photo),
   };
 }
 

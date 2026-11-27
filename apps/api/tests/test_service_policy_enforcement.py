@@ -719,3 +719,95 @@ async def test_admin_multi_assign_care_manager_and_companion(client):
     }
     assert team["cm"]["id"] in assignees
     assert team["companion"]["id"] in assignees
+
+
+@pytest.mark.asyncio
+async def test_home_repair_visit_complete_closes_member_request(client):
+    team = await setup_team(client)
+    service_id = await service_id_by_slug(client, team["senior"], "home-repair")
+    created = await client.post(
+        "/api/v1/services/requests",
+        headers=team["senior"],
+        json={"senior_id": team["senior_id"], "service_id": service_id, "notes": "Tap leak"},
+    )
+    assert created.status_code == 200, created.text
+    request_id = created.json()["id"]
+
+    assigned = await client.post(
+        f"/api/v1/services/requests/{request_id}/assign",
+        headers=team["admin"],
+        json={"care_manager_id": team["companion"]["id"]},
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    visits = await client.get("/api/v1/visits/", headers=team["companion_auth"])
+    assert visits.status_code == 200, visits.text
+    visit = next(
+        item
+        for item in visits.json()["items"]
+        if item.get("service_request_id") == request_id or item.get("service_slug") == "home-repair"
+    )
+    assert visit.get("service_request_id") == request_id
+
+    closed = await client.patch(
+        f"/api/v1/visits/{visit['id']}",
+        headers=team["companion_auth"],
+        json={"status": "COMPLETED", "proof_photo": PROOF},
+    )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["status"] == "COMPLETED"
+
+    listed = await client.get("/api/v1/services/requests", headers=team["senior"])
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == request_id)
+    assert match["status"] == "COMPLETED"
+
+
+@pytest.mark.asyncio
+async def test_grocery_delivery_complete_closes_member_request(client):
+    team = await setup_team(client)
+    service_id = await service_id_by_slug(client, team["senior"], "grocery")
+    created = await client.post(
+        "/api/v1/services/requests",
+        headers=team["senior"],
+        json={"senior_id": team["senior_id"], "service_id": service_id, "notes": "Milk and bread"},
+    )
+    assert created.status_code == 200, created.text
+    request_id = created.json()["id"]
+
+    assigned = await client.post(
+        f"/api/v1/services/requests/{request_id}/assign",
+        headers=team["admin"],
+        json={"care_manager_id": team["sc"]["id"]},
+    )
+    assert assigned.status_code == 200, assigned.text
+
+    deliveries = await client.get("/api/v1/deliveries/", headers=team["sc_auth"])
+    assert deliveries.status_code == 200, deliveries.text
+    grocery = next(item for item in deliveries.json()["items"] if item.get("service_request_id") == request_id)
+
+    closed = await client.patch(
+        f"/api/v1/deliveries/{grocery['id']}",
+        headers=team["sc_auth"],
+        json={"status": "COMPLETED", "proof_photo": PROOF, "service_slug": "grocery"},
+    )
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["status"] == "COMPLETED"
+
+    listed = await client.get("/api/v1/services/requests", headers=team["senior"])
+    assert listed.status_code == 200, listed.text
+    match = next(item for item in listed.json()["items"] if item["id"] == request_id)
+    assert match["status"] == "COMPLETED"
+
+    senior_inbox = await client.get(
+        "/api/v1/notifications/",
+        headers=team["senior"],
+        params={"limit": 20, "offset": 0},
+    )
+    assert senior_inbox.status_code == 200, senior_inbox.text
+    completed_notes = [
+        item
+        for item in senior_inbox.json()["items"]
+        if item.get("title") == "Service completed" and item.get("action_ref") == f"service_request:{request_id}"
+    ]
+    assert completed_notes, senior_inbox.text

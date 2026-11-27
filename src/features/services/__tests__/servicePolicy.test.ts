@@ -1,4 +1,5 @@
 import {
+  creditPotLabel,
   getServicePolicy,
   requestNeedsFieldAssign,
   requiresProofPhoto,
@@ -6,8 +7,13 @@ import {
   shouldAutoAssignStanding,
   staffCanBeAssignedToService,
   tracksEmployeeLocation,
+  usesCreditExpense,
   usesDeliveryJob,
+  usesEmergencyCredit,
+  usesLabReportProof,
+  usesServiceCredit,
 } from '../servicePolicy';
+import { MARKETPLACE_SERVICES } from '../serviceCatalog';
 
 describe('service policy', () => {
   it('tracks only the five checklist services', () => {
@@ -32,6 +38,12 @@ describe('service policy', () => {
     expect(requiresProofPhoto('home-repair')).toBe(true);
     expect(requiresProofPhoto('banking-companion')).toBe(false);
     expect(requiresProofPhoto('companion')).toBe(false);
+  });
+
+  it('treats health-check and blood tests as lab report uploads', () => {
+    expect(usesLabReportProof('health-check')).toBe(true);
+    expect(usesLabReportProof('monthly-blood-test')).toBe(true);
+    expect(usesLabReportProof('grocery')).toBe(false);
   });
 
   it('keeps diet plan on admin and medicine on service companion', () => {
@@ -74,5 +86,25 @@ describe('service policy', () => {
         companionServiceSlugs: ['grocery'],
       }),
     ).toBe(true);
+  });
+
+  it('routes Service Credit to all catalogue services except emergency and cctv', () => {
+    expect(usesEmergencyCredit('emergency-sos')).toBe(true);
+    expect(usesServiceCredit('emergency-sos')).toBe(false);
+    expect(creditPotLabel('emergency-sos')).toBe('Emergency Credit');
+
+    expect(usesServiceCredit('cctv')).toBe(false);
+    expect(usesEmergencyCredit('cctv')).toBe(false);
+    expect(usesCreditExpense('cctv')).toBe(false);
+
+    const serviceCreditSlugs = MARKETPLACE_SERVICES.map((item) => item.id).filter(
+      (slug) => slug !== 'emergency-sos' && slug !== 'cctv',
+    );
+    expect(serviceCreditSlugs).toHaveLength(19);
+    for (const slug of serviceCreditSlugs) {
+      expect(usesServiceCredit(slug)).toBe(true);
+      expect(creditPotLabel(slug)).toBe('Service Credit');
+      expect(usesCreditExpense(slug)).toBe(true);
+    }
   });
 });

@@ -20,6 +20,7 @@ class VisitResponse(BaseModel):
     completed_at: Optional[datetime] = None
     notes: Optional[str] = None
     service_slug: Optional[str] = None
+    service_request_id: Optional[UUID4] = None
 
 
 class VisitCreate(BaseModel):

@@ -163,14 +163,26 @@ async def update_delivery(
     slug = infer_delivery_slug(row.title, payload.service_slug or row.service_slug)
     if payload.service_slug:
         row.service_slug = payload.service_slug
+    photo = payload.proof_photo or row.proof_photo
     if payload.status == DeliveryStatus.COMPLETED:
         care = await CareManagerRepository(db).get_by_user_id(current_user.id)
         ensure_can_finish(slug, policy_role_for_user(current_user, care.staff_kind if care else None))
-        photo = payload.proof_photo or row.proof_photo
         ensure_proof_photo(slug, photo)
         if payload.proof_photo:
             row.proof_photo = payload.proof_photo
     row.status = payload.status
+    if payload.status == DeliveryStatus.COMPLETED:
+        from app.modules.audit.repository import AuditRepository
+        from app.modules.services.repository import ServiceRepository
+        from app.modules.services.service import ServiceManager
+
+        await ServiceManager(ServiceRepository(db), AuditRepository(db)).complete_from_job(
+            request_id=row.service_request_id,
+            senior_id=row.senior_id,
+            service_slug=slug,
+            proof_photo=photo,
+            actor=current_user,
+        )
     await db.commit()
     await db.refresh(row)
     requests = await _requests_by_id(db, [row.service_request_id])

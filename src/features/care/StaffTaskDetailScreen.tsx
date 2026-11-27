@@ -4,13 +4,22 @@ import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { PrimaryButton, SecondaryButton, StatusBadge } from '@/components';
 import { getApiErrorMessage } from '@/api/errors';
 import { cardSurface, colors, spacing, tones, typography } from '@/constants/theme';
+import { ExpenseSubmitForm } from '@/features/credits/ExpenseSubmitForm';
 import { getSectionState, humanizeStatus } from '@/features/home/selectors/homeViewModel';
-import { dispatchModeFor, tracksEmployeeLocation } from '@/features/services/servicePolicy';
+import { MARKETPLACE_SERVICES } from '@/features/services/serviceCatalog';
+import { dispatchModeFor, tracksEmployeeLocation, usesCreditExpense } from '@/features/services/servicePolicy';
 import { formatLongDate, formatTime } from '@/utils/date';
 import { AssignServiceCompanionSheet } from './AssignServiceCompanionSheet';
 import { CareQueryView } from './components/CareQueryView';
 import { CareSubScreen } from './components/CareSubScreen';
-import { useAssignVisitServiceCompanion, useVisitDetail, useVisitTasks } from './hooks';
+import { ProofAttachmentPreview } from './ProofAttachmentPreview';
+import {
+  useAssignVisitServiceCompanion,
+  useCareManagerProfile,
+  useVisitDetail,
+  useVisitReports,
+  useVisitTasks,
+} from './hooks';
 import {
   taskDisplayName,
   taskStatusLabel,
@@ -18,20 +27,29 @@ import {
   visitSeniorLabel,
   visitStartHref,
 } from './selectors';
+import { parseStaffKind } from './staffKind';
 
 export function StaffTaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const profile = useCareManagerProfile();
   const visitQuery = useVisitDetail(id);
   const tasksQuery = useVisitTasks(id);
+  const reportsQuery = useVisitReports(id);
   const assignSc = useAssignVisitServiceCompanion();
   const visit = visitQuery.data;
+  const staffKind = parseStaffKind(profile.data?.staffKind);
+  const isServiceCompanion = staffKind === 'DELIVERY_EXECUTIVE';
   const status = visit?.status?.toUpperCase() ?? '';
   const canStart = status === 'SCHEDULED' || status === 'CHECKED_IN';
   const canResume = status === 'IN_PROGRESS';
   const isDone = status === 'COMPLETED' || status === 'CHECKED_OUT';
   const mode = dispatchModeFor(visit?.serviceSlug);
-  const canAssignSc = status === 'SCHEDULED' && (mode === 'take_or_assign' || mode === 'assign_sc_only');
-  const showStart = canStart && mode !== 'assign_sc_only';
+  // Companion/CM hand off to SC. Once SC owns the visit they start it — no "Take task".
+  const canAssignSc =
+    !isServiceCompanion &&
+    status === 'SCHEDULED' &&
+    (mode === 'take_or_assign' || mode === 'assign_sc_only');
+  const showStart = canStart && (isServiceCompanion || mode !== 'assign_sc_only');
 
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -129,10 +147,31 @@ export function StaffTaskDetailScreen() {
                 />
               ) : null}
               {isDone ? (
-                <PrimaryButton
-                  label="View Completion"
-                  onPress={() => Alert.alert('Completed', 'This task is already marked complete.')}
-                />
+                <>
+                  {(reportsQuery.data ?? []).length > 0 ? (
+                    <View style={styles.card}>
+                      <Text style={styles.label}>Completion report</Text>
+                      <Text style={styles.value}>{reportsQuery.data![0].summary ?? 'Visit completed'}</Text>
+                      <ProofAttachmentPreview value={reportsQuery.data![0].proofPhoto} />
+                    </View>
+                  ) : null}
+                  {visit.serviceRequestId && usesCreditExpense(visit.serviceSlug) ? (
+                    <ExpenseSubmitForm
+                      serviceRequestId={visit.serviceRequestId}
+                      serviceSlug={visit.serviceSlug}
+                      title={
+                        MARKETPLACE_SERVICES.find((item) => item.id === visit.serviceSlug)?.title ??
+                        'Service expense'
+                      }
+                    />
+                  ) : null}
+                  <PrimaryButton
+                    label="View Report"
+                    onPress={() =>
+                      router.push({ pathname: '/visits/[id]/report', params: { id: visit.id } } as unknown as Href)
+                    }
+                  />
+                </>
               ) : null}
             </View>
 

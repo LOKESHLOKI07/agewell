@@ -18,6 +18,9 @@ class Visit(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     senior_id = Column(UUID(as_uuid=True), ForeignKey("seniors.id"))
     care_manager_id = Column(UUID(as_uuid=True), ForeignKey("care_managers.id"), nullable=True)
+    service_request_id = Column(
+        UUID(as_uuid=True), ForeignKey("service_requests.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     status = Column(Enum(VisitStatus), default=VisitStatus.SCHEDULED)
     scheduled_at = Column(DateTime(timezone=True))
     started_at = Column(DateTime(timezone=True), nullable=True)

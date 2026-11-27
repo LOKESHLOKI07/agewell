@@ -9,35 +9,41 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components';
-import { colors, radius, shadows, spacing, typography } from '@/constants/theme';
-import { getCareManagerById, getVisitById, getVisitReport } from '@/services/visitService';
-import { useLoad } from '@/hooks/useLoad';
-import { formatLongDate, formatTime } from '@/utils/date';
-import { fullName } from '@/utils/greeting';
-import { visitStatusPresentation } from '@/utils/status';
+import { colors, radius, shadows, spacing, tones, typography } from '@/constants/theme';
+import { getApiErrorMessage } from '@/api/errors';
+import { ProofAttachmentPreview } from '@/features/care/ProofAttachmentPreview';
+import { useVisitDetail, useVisitReports, useVisitTasks } from '@/features/care/hooks';
+import { getSectionState, humanizeStatus } from '@/features/home/selectors/homeViewModel';
+import { useMyVisits } from '@/features/home/hooks/queries';
+import { MARKETPLACE_SERVICES } from '@/features/services/serviceCatalog';
+import { usesLabReportProof } from '@/features/services/servicePolicy';
 import { TrackCareAssociateCard } from '@/features/tracking/components/TrackCareAssociateCard';
 import { seniorAssociateTrackHref } from '@/features/tracking/selectors';
-import { useMyVisits } from '@/features/home/hooks/queries';
 import { pickTrackableVisit } from '@/features/tracking/live';
+import { formatLongDate, formatTime } from '@/utils/date';
+import { VisitTaskChecklist } from './VisitTaskChecklist';
 
 export function VisitDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const visitQuery = useVisitDetail(id);
+  const reportsQuery = useVisitReports(id);
+  const tasksQuery = useVisitTasks(id);
   const myVisits = useMyVisits();
   const liveVisit = pickTrackableVisit(myVisits.data?.items);
+  const visit = visitQuery.data;
+  const report = reportsQuery.data?.[0] ?? null;
+  const tasks = tasksQuery.data ?? [];
+  const state = getSectionState({
+    isPending: visitQuery.isPending,
+    isError: visitQuery.isError,
+    isEmpty: visitQuery.isSuccess && !visitQuery.data,
+  });
+  const title = serviceTitle(visit?.serviceSlug);
+  const when = visit?.scheduledAt ? `${formatLongDate(visit.scheduledAt)} · ${formatTime(visit.scheduledAt)}` : 'Time not set';
+  const statusTone =
+    visit?.status === 'COMPLETED' || visit?.status === 'CHECKED_OUT' ? tones.safe : tones.info;
 
-  const { data, loading, error, reload } = useLoad(async () => {
-    const visit = await getVisitById(id);
-    if (!visit) {
-      throw new Error('This visit could not be found.');
-    }
-    const [report, careManager] = await Promise.all([
-      getVisitReport(visit.id),
-      getCareManagerById(visit.careManagerId),
-    ]);
-    return { visit, report, careManager };
-  }, id);
-
-  if (loading) {
+  if (state === 'loading') {
     return (
       <Screen>
         <AppHeader title="Visit details" showBack />
@@ -46,48 +52,68 @@ export function VisitDetailsScreen() {
     );
   }
 
-  if (error || !data) {
+  if (state === 'error' || state === 'empty' || !visit) {
     return (
       <Screen>
         <AppHeader title="Visit details" showBack />
-        <ErrorState message={error ?? 'Visit not found'} onRetry={reload} />
+        <ErrorState
+          message={visitQuery.error ? getApiErrorMessage(visitQuery.error) : 'Visit not found'}
+          onRetry={() => void visitQuery.refetch()}
+        />
       </Screen>
     );
   }
 
-  const { visit, report, careManager } = data;
-  const managerName = careManager ? fullName(careManager.firstName, careManager.lastName) : 'Assigned Care Manager';
-
   return (
     <Screen>
-      <AppHeader title={visit.type} subtitle={`${formatLongDate(visit.scheduledAt)} · ${formatTime(visit.scheduledAt)}`} showBack />
+      <AppHeader title={title} subtitle={when} showBack />
 
       <View style={[styles.metaCard, shadows.card]}>
-        <Row label="Visit type" value={visit.type} />
-        <Row label="Date" value={formatLongDate(visit.scheduledAt)} />
-        <Row label="Time" value={formatTime(visit.scheduledAt)} />
-        <Row label="Care Manager" value={managerName} />
-        <Row label="Duration" value={`${visit.durationMinutes} minutes`} />
+        <Row label="Visit type" value={title} />
+        <Row label="Date" value={visit.scheduledAt ? formatLongDate(visit.scheduledAt) : 'Not set'} />
+        <Row label="Time" value={visit.scheduledAt ? formatTime(visit.scheduledAt) : 'Not set'} />
+        <Row label="Care associate" value={visit.careManagerName ?? 'Assigned staff'} />
         <View style={styles.statusRow}>
           <Text style={styles.rowLabel}>Status</Text>
-          <StatusBadge presentation={visitStatusPresentation(visit.status)} />
+          <StatusBadge
+            presentation={{
+              label: humanizeStatus(visit.status),
+              color: statusTone.fg,
+              background: statusTone.bg,
+            }}
+          />
         </View>
       </View>
 
+      <VisitTaskChecklist tasks={tasks} showEmpty />
+
       <SectionHeader title="Care summary" />
       <View style={[styles.block, shadows.card]}>
-        <Text style={styles.body}>{report?.careSummary ?? 'A care summary will appear after this visit is completed.'}</Text>
+        <Text style={styles.body}>
+          {report?.summary ?? 'A care summary will appear after this visit is completed.'}
+        </Text>
       </View>
 
-      <SectionHeader title="Observations" />
+      <SectionHeader title={usesLabReportProof(visit.serviceSlug) ? 'Lab report' : 'Proof'} />
       <View style={[styles.block, shadows.card]}>
-        {(report?.observations ?? ['No observations yet.']).map((item) => (
-          <View key={item} style={styles.observation}>
-            <View style={styles.bullet} />
-            <Text style={styles.body}>{item}</Text>
-          </View>
-        ))}
+        <ProofAttachmentPreview
+          value={report?.proofPhoto}
+          emptyLabel={
+            usesLabReportProof(visit.serviceSlug)
+              ? 'The lab report will appear here after staff complete this visit.'
+              : 'Proof will appear here after this visit is completed.'
+          }
+        />
       </View>
+
+      {report?.issuesNoted ? (
+        <>
+          <SectionHeader title="Issues noted" />
+          <View style={[styles.block, shadows.card]}>
+            <Text style={styles.body}>{report.issuesNoted}</Text>
+          </View>
+        </>
+      ) : null}
 
       {liveVisit ? (
         <>
@@ -110,6 +136,10 @@ export function VisitDetailsScreen() {
       />
     </Screen>
   );
+}
+
+function serviceTitle(slug: string | null | undefined): string {
+  return MARKETPLACE_SERVICES.find((item) => item.id === slug)?.title ?? 'Visit';
 }
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -154,19 +184,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     flex: 1,
   },
-  observation: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    marginBottom: spacing.md,
-  },
   trackWrap: {
     marginBottom: spacing.xxl,
-  },
-  bullet: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.accent,
-    marginTop: 8,
   },
 });

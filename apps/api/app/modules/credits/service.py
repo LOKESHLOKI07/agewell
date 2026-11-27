@@ -23,10 +23,11 @@ from app.modules.credits.models import (
     TX_DEDUCTION,
 )
 from app.modules.credits.plan_credits import (
-    EMERGENCY_SERVICE_SLUGS,
+    NO_CREDIT_SERVICE_SLUGS,
     initial_emergency_credit,
     initial_service_credit,
     money_float,
+    uses_emergency_credit,
 )
 from app.modules.credits.repository import CreditRepository
 from app.modules.credits.schemas import (
@@ -217,7 +218,7 @@ class CreditService:
 
     async def _category_for_service(self, service: Optional[Service]) -> str:
         slug = (getattr(service, "slug", None) or "").strip().lower()
-        if slug in EMERGENCY_SERVICE_SLUGS:
+        if uses_emergency_credit(slug):
             return CATEGORY_EMERGENCY
         return CATEGORY_SERVICE
 
@@ -252,6 +253,10 @@ class CreditService:
             return f"Submitted by {email} ({role_label})"
         return "Submitted by Staff"
 
+    def _amount_label(self, amount: Decimal | float | int) -> str:
+        amount_value = money_float(amount)
+        return f"₹{amount_value:g}" if amount_value == int(amount_value) else f"₹{amount_value:.2f}"
+
     async def _notify_ops_expense(
         self,
         *,
@@ -266,8 +271,7 @@ class CreditService:
         senior_name = " ".join(
             part for part in (getattr(senior, "first_name", None), getattr(senior, "last_name", None)) if part
         ).strip() or "Member"
-        amount_value = money_float(amount)
-        amount_label = f"₹{amount_value:g}" if amount_value == int(amount_value) else f"₹{amount_value:.2f}"
+        amount_label = self._amount_label(amount)
         title = "Expense approval needed"
         submitter_label = await self._submitter_label(submitter)
         message = (
@@ -279,6 +283,43 @@ class CreditService:
                 user_id=user_id,
                 title=title,
                 message=message,
+                priority=NotificationPriority.IMPORTANT,
+                action_ref=action_ref,
+            )
+        await self.session.commit()
+
+    async def _notify_member_credit_deducted(self, expense: ServiceExpense) -> None:
+        """Tell the senior and linked family that credits were deducted."""
+        pot = "Emergency Credit" if expense.category == CATEGORY_EMERGENCY else "Service Credit"
+        amount_label = self._amount_label(expense.amount)
+        description = (expense.description or "").strip() or "Service expense"
+        title = "Credits deducted"
+        action_ref = f"credits:{expense.id}"
+        senior = await self.session.get(Senior, expense.senior_id)
+        senior_name = " ".join(
+            part for part in (getattr(senior, "first_name", None), getattr(senior, "last_name", None)) if part
+        ).strip() or "your member"
+        if senior and senior.user_id:
+            await self.notification_repo.create(
+                user_id=senior.user_id,
+                title=title,
+                message=(
+                    f"{amount_label} was deducted from {pot} · {description}. "
+                    "Check Credit Balance for details."
+                ),
+                priority=NotificationPriority.IMPORTANT,
+                action_ref=action_ref,
+            )
+        for user_id in await self.access_repo.list_family_user_ids_for_senior(expense.senior_id):
+            if senior and user_id == senior.user_id:
+                continue
+            await self.notification_repo.create(
+                user_id=user_id,
+                title=title,
+                message=(
+                    f"{amount_label} was deducted from {senior_name}'s {pot} · {description}. "
+                    "Check Credit Balance for details."
+                ),
                 priority=NotificationPriority.IMPORTANT,
                 action_ref=action_ref,
             )
@@ -302,6 +343,12 @@ class CreditService:
             if not request:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service request not found")
             service = await self.session.get(Service, request.service_id) if request.service_id else None
+            slug = (getattr(service, "slug", None) or "").strip().lower()
+            if slug in NO_CREDIT_SERVICE_SLUGS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="This service does not use membership credits.",
+                )
             category = await self._category_for_service(service)
             senior_id = request.senior_id
             service_label = service.name if service and service.name else "Service expense"
@@ -437,6 +484,7 @@ class CreditService:
                 detail="This expense is already approved.",
             )
         await self.session.refresh(expense)
+        await self._notify_member_credit_deducted(expense)
         return _expense_response(expense)
 
     async def approve_expense(self, expense_id: UUID, user: User) -> ExpenseResponse:
@@ -464,6 +512,7 @@ class CreditService:
                 detail="This expense is already approved.",
             )
         await self.session.refresh(expense)
+        await self._notify_member_credit_deducted(expense)
         return _expense_response(expense)
 
     async def _deduct_expense(self, expense: ServiceExpense, user: User) -> None:

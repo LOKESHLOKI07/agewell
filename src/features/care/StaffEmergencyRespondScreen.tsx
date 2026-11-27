@@ -195,7 +195,7 @@ export function StaffEmergencyRespondScreen() {
               <Text style={styles.switchLabel}>Follow-up required</Text>
               <Switch value={followUp} onValueChange={setFollowUp} />
             </View>
-            <ProofPhotoField value={proofPhoto} onChange={setProofPhoto} required />
+            <ProofPhotoField value={proofPhoto} onChange={setProofPhoto} required serviceSlug="emergency-sos" />
             <PrimaryButton
               label={report.isPending ? 'Saving…' : 'Save handling details'}
               onPress={() => void onSaveReport(false)}
@@ -210,7 +210,11 @@ export function StaffEmergencyRespondScreen() {
             ) : (
               <Text style={styles.recipientLine}>A Care Manager or Admin must close this emergency.</Text>
             )}
-            <ExpenseSubmitForm emergencyCaseId={emergency.id} title="Emergency expense" />
+            <ExpenseSubmitForm
+              emergencyCaseId={emergency.id}
+              serviceSlug="emergency-sos"
+              title="Emergency expense"
+            />
           </View>
         ) : null}
       </CareQueryView>

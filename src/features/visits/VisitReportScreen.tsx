@@ -2,22 +2,30 @@ import { useLocalSearchParams } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { AppHeader, ErrorState, LoadingState, Screen, SectionHeader } from '@/components';
 import { colors, radius, shadows, spacing, typography } from '@/constants/theme';
-import { getVisitById, getVisitReport } from '@/services/visitService';
-import { useLoad } from '@/hooks/useLoad';
+import { ProofAttachmentPreview } from '@/features/care/ProofAttachmentPreview';
+import { useVisitDetail, useVisitReports, useVisitTasks } from '@/features/care/hooks';
+import { getSectionState } from '@/features/home/selectors/homeViewModel';
+import { MARKETPLACE_SERVICES } from '@/features/services/serviceCatalog';
+import { usesLabReportProof } from '@/features/services/servicePolicy';
+import { VisitTaskChecklist } from './VisitTaskChecklist';
 
 export function VisitReportScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const visitQuery = useVisitDetail(id);
+  const reportsQuery = useVisitReports(id);
+  const tasksQuery = useVisitTasks(id);
+  const visit = visitQuery.data;
+  const report = reportsQuery.data?.[0] ?? null;
+  const tasks = tasksQuery.data ?? [];
+  const state = getSectionState({
+    isPending: visitQuery.isPending || reportsQuery.isPending,
+    isError: visitQuery.isError || reportsQuery.isError,
+    isEmpty: visitQuery.isSuccess && !visitQuery.data,
+  });
+  const title = MARKETPLACE_SERVICES.find((item) => item.id === visit?.serviceSlug)?.title ?? 'Visit report';
+  const lab = usesLabReportProof(visit?.serviceSlug);
 
-  const { data, loading, error, reload } = useLoad(async () => {
-    const visit = await getVisitById(id);
-    if (!visit) {
-      throw new Error('This visit could not be found.');
-    }
-    const report = await getVisitReport(visit.id);
-    return { visit, report };
-  }, id);
-
-  if (loading) {
+  if (state === 'loading') {
     return (
       <Screen>
         <AppHeader title="Full report" showBack />
@@ -26,43 +34,47 @@ export function VisitReportScreen() {
     );
   }
 
-  if (error || !data) {
+  if (state === 'error' || state === 'empty' || !visit) {
     return (
       <Screen>
         <AppHeader title="Full report" showBack />
-        <ErrorState message={error ?? 'Report not found'} onRetry={reload} />
+        <ErrorState
+          message="This report could not be loaded."
+          onRetry={() =>
+            void Promise.all([visitQuery.refetch(), reportsQuery.refetch(), tasksQuery.refetch()])
+          }
+        />
       </Screen>
     );
   }
 
   return (
     <Screen>
-      <AppHeader title="Full report" subtitle={data.visit.type} showBack />
+      <AppHeader title="Full report" subtitle={title} showBack />
       <Text style={styles.note}>
-        This report is ready for a future backend connection. In Phase 1 it is assembled from mock visit data.
+        {lab
+          ? 'Staff uploaded this for the senior when they completed the lab / health-check visit.'
+          : 'Staff uploaded this when they completed the visit.'}
       </Text>
+
+      <VisitTaskChecklist tasks={tasks} showEmpty />
 
       <SectionHeader title="Care summary" />
       <View style={[styles.block, shadows.card]}>
-        <Text style={styles.body}>{data.report?.careSummary}</Text>
+        <Text style={styles.body}>{report?.summary ?? 'No summary yet.'}</Text>
       </View>
 
-      <SectionHeader title="Observations" />
+      <SectionHeader title={lab ? 'Lab report or proof' : 'Proof'} />
       <View style={[styles.block, shadows.card]}>
-        {data.report?.observations.map((item) => (
-          <Text key={item} style={styles.body}>
-            • {item}
-          </Text>
-        ))}
+        <ProofAttachmentPreview
+          value={report?.proofPhoto}
+          emptyLabel={lab ? 'No lab report has been uploaded yet.' : 'No proof has been uploaded yet.'}
+        />
       </View>
 
-      <SectionHeader title="Next steps" />
+      <SectionHeader title="Issues noted" />
       <View style={[styles.block, shadows.card]}>
-        {data.report?.nextSteps.map((item) => (
-          <Text key={item} style={styles.body}>
-            • {item}
-          </Text>
-        ))}
+        <Text style={styles.body}>{report?.issuesNoted ?? 'None noted.'}</Text>
       </View>
     </Screen>
   );

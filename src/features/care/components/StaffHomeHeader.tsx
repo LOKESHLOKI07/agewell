@@ -28,17 +28,22 @@ export function StaffHomeHeader({
   const greeting = `${getGreeting()}, ${firstName}`;
 
   return (
-    <View style={styles.row}>
-      <Pressable
-        onPress={() => router.push(profileHref as Href)}
-        accessibilityRole="button"
-        accessibilityLabel="Open profile"
-        style={styles.avatarPress}
-      >
-        <View style={[styles.avatarRing, ringAvatar ? { borderColor: accent } : null]}>
-          <Avatar name={name} imageUri={photoUri} size={ringAvatar ? 48 : 52} />
+    <View style={styles.wrap}>
+      <View style={styles.topRow}>
+        <Pressable
+          onPress={() => router.push(profileHref as Href)}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile"
+          style={styles.avatarPress}
+        >
+          <View style={[styles.avatarRing, ringAvatar ? { borderColor: accent } : null]}>
+            <Avatar name={name} imageUri={photoUri} size={ringAvatar ? 48 : 52} />
+          </View>
+        </Pressable>
+        <View style={styles.bellSlot}>
+          <NotificationBell unreadCount={unreadCount} />
         </View>
-      </Pressable>
+      </View>
       <View style={styles.textBlock}>
         <Text style={styles.greeting} numberOfLines={1}>
           {greeting}
@@ -47,17 +52,19 @@ export function StaffHomeHeader({
           {roleLabel}
         </Text>
       </View>
-      <NotificationBell unreadCount={unreadCount} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
+  wrap: {
+    marginBottom: spacing.xl,
+    gap: spacing.sm,
+  },
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
-    marginBottom: spacing.xl,
+    justifyContent: 'space-between',
     minHeight: minTouchSize,
   },
   avatarPress: {
@@ -72,9 +79,14 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
     padding: 2,
   },
+  bellSlot: {
+    flexShrink: 0,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
   textBlock: {
-    flex: 1,
     minWidth: 0,
+    paddingRight: spacing.xs,
   },
   greeting: {
     ...typography.heading,

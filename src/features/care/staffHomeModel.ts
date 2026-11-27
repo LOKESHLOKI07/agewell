@@ -1,8 +1,9 @@
 import type { ColorTone } from '@/constants/theme';
 import type { ServiceRequest, Visit } from '@/features/home/types/home';
+import { MARKETPLACE_SERVICES } from '@/features/services/serviceCatalog';
 import { formatTime } from '@/utils/date';
 import type { StaffHomeConfig } from './staffHomeConfig';
-import { summarizeCareToday, visitSeniorLabel } from './selectors';
+import { PENDING_VISIT_STATUSES, summarizeCareToday, visitSeniorLabel } from './selectors';
 import type { AttendanceRecord, Delivery, DeliveryStatus } from './types';
 
 export type StaffScheduleItem = {
@@ -66,10 +67,12 @@ export function staffDeliveryStatusPresentation(status: DeliveryStatus): { label
 
 export function visitToStaffScheduleItem(visit: Visit, itemPrefix: string): StaffScheduleItem {
   const status = staffVisitStatusPresentation(visit.status);
+  const serviceTitle =
+    MARKETPLACE_SERVICES.find((item) => item.id === visit.serviceSlug)?.title ?? itemPrefix;
   return {
     id: visit.id,
     timeLabel: visit.scheduledAt ? formatTime(visit.scheduledAt) : 'Time TBD',
-    title: `${itemPrefix} - ${visitSeniorLabel(visit.seniorId)}`,
+    title: `${serviceTitle} - ${visitSeniorLabel(visit.seniorId)}`,
     location: visit.notes?.trim() || null,
     statusLabel: status.label,
     statusTone: status.tone,
@@ -122,16 +125,34 @@ export function buildVisitStaffSummary(
 }
 
 export function buildDeliveryStaffSummary(config: StaffHomeConfig, deliveries: Delivery[]): StaffSummaryStat[] {
-  const list = Array.isArray(deliveries) ? deliveries : [];
-  const completed = list.filter((item) => item.status === 'COMPLETED').length;
-  const pending = list.filter((item) => item.status === 'PENDING' || item.status === 'EN_ROUTE').length;
-  const failed = list.filter((item) => item.status === 'FAILED').length;
+  return buildServiceCompanionJobSummary(config, deliveries, []);
+}
+
+/** Grocery/medicine are deliveries; errands/banking handoffs create visits — SC home shows both. */
+export function buildServiceCompanionJobSummary(
+  config: StaffHomeConfig,
+  deliveries: Delivery[],
+  visits: Visit[],
+): StaffSummaryStat[] {
+  const deliveryList = Array.isArray(deliveries) ? deliveries : [];
+  const visitList = activeServiceCompanionVisits(visits);
+  const completed =
+    deliveryList.filter((item) => item.status === 'COMPLETED').length +
+    visitList.filter((item) => item.status === 'COMPLETED' || item.status === 'CHECKED_OUT').length;
+  const pending =
+    deliveryList.filter((item) => item.status === 'PENDING' || item.status === 'EN_ROUTE').length +
+    visitList.filter((item) => PENDING_VISIT_STATUSES.has(item.status)).length;
+  const failed = deliveryList.filter((item) => item.status === 'FAILED').length;
   return [
-    { value: list.length, label: config.summary.primary, tone: 'info' },
+    { value: deliveryList.length + visitList.length, label: config.summary.primary, tone: 'info' },
     { value: completed, label: config.summary.completed, tone: 'safe' },
     { value: pending, label: config.summary.third, tone: config.summary.thirdTone },
     { value: failed, label: config.summary.fourth, tone: config.summary.fourthTone },
   ];
+}
+
+export function activeServiceCompanionVisits(visits: Visit[] | null | undefined): Visit[] {
+  return asVisitList(visits).filter((item) => item.status !== 'CANCELLED');
 }
 
 export function isAttendanceOnDuty(attendance: AttendanceRecord | null | undefined): boolean {

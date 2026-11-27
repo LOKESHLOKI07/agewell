@@ -20,6 +20,7 @@ export interface VisitReportResponse {
   visit_id: string;
   summary: string | null;
   issues_noted: string | null;
+  proof_photo?: string | null;
 }
 
 export interface CareManagerProfile {
@@ -45,6 +46,7 @@ export interface VisitReport {
   visitId: string;
   summary: string | null;
   issuesNoted: string | null;
+  proofPhoto: string | null;
 }
 
 export type AttendanceStatus = 'CHECKED_IN' | 'CHECKED_OUT' | string;

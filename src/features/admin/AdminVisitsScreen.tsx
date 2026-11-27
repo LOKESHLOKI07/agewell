@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { PrimaryButton, PremiumCard, TextField } from '@/components';
 import { colors, spacing, typography } from '@/constants/theme';
@@ -21,6 +21,7 @@ import {
   useCreateAdminVisit,
   useUpdateAdminVisit,
 } from './hooks';
+import { ProofAttachmentPreview } from '@/features/care/ProofAttachmentPreview';
 import { ProofPhotoField } from '@/features/care/ProofPhotoField';
 import { assignableCareAssociates } from '@/features/care/serviceCompanionServices';
 import { requiresProofPhoto, roleCanFinish, SERVICE_POLICY_OPTIONS } from '@/features/services/servicePolicy';
@@ -231,7 +232,12 @@ export function AdminVisitDetailScreen() {
             />
             <TextField label="Notes" value={notes} onChangeText={setNotes} />
             {status === 'COMPLETED' && requiresProofPhoto(serviceSlug) ? (
-              <ProofPhotoField value={proofPhoto} onChange={setProofPhoto} required />
+              <ProofPhotoField
+                value={proofPhoto}
+                onChange={setProofPhoto}
+                required
+                serviceSlug={serviceSlug}
+              />
             ) : null}
             {formError ? <Text style={styles.error}>{formError}</Text> : null}
             <PrimaryButton
@@ -275,9 +281,12 @@ export function AdminVisitDetailScreen() {
         <Text style={styles.section}>Reports</Text>
         {(reports.data ?? []).length === 0 ? <Text style={styles.line}>No reports on file.</Text> : null}
         {(reports.data ?? []).map((report) => (
-          <Text key={report.id} style={styles.line}>
-            {report.summary ?? 'Report'} {report.issuesNoted ? `· ${report.issuesNoted}` : ''}
-          </Text>
+          <View key={report.id}>
+            <Text style={styles.line}>
+              {report.summary ?? 'Report'} {report.issuesNoted ? `· ${report.issuesNoted}` : ''}
+            </Text>
+            <ProofAttachmentPreview value={report.proofPhoto} emptyLabel="No file on this report." />
+          </View>
         ))}
       </AdminQueryView>
     </AdminScreen>

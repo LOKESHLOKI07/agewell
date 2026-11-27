@@ -51,6 +51,7 @@ export interface VisitResponse {
   completed_at?: string | null;
   notes: string | null;
   service_slug?: string | null;
+  service_request_id?: string | null;
 }
 
 export type AppointmentStatus = 'REQUESTED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
@@ -254,6 +255,7 @@ export interface Visit {
   completedAt?: string | null;
   notes: string | null;
   serviceSlug?: string | null;
+  serviceRequestId?: string | null;
 }
 
 export interface Appointment {

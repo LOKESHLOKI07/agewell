@@ -39,6 +39,7 @@ def to_visit_response(visit: Visit, care_manager: Optional[CareManager]) -> Visi
         completed_at=getattr(visit, "completed_at", None),
         notes=visit.notes,
         service_slug=getattr(visit, "service_slug", None),
+        service_request_id=getattr(visit, "service_request_id", None),
     )
 
 
@@ -176,6 +177,8 @@ class VisitService:
                 changes=json.dumps({k: str(v) if v is not None else None for k, v in data.items()}),
             )
             await self.repo.session.commit()
+        if new_status in (VisitStatus.COMPLETED, VisitStatus.CHECKED_OUT):
+            await self._complete_linked_request(visit, actor, proof_photo)
         return to_visit_response(visit, care_manager)
 
     async def update_task(self, visit_id: UUID, task_id: UUID, payload: VisitTaskUpdate) -> VisitTaskResponse:
@@ -229,3 +232,19 @@ class VisitService:
             reports = await self.repo.list_reports(visit.id)
             photo = next((row.proof_photo for row in reports if getattr(row, "proof_photo", None)), None)
         ensure_proof_photo(getattr(visit, "service_slug", None), photo)
+
+    async def _complete_linked_request(self, visit, actor, proof_photo: str | None) -> None:
+        from app.modules.services.repository import ServiceRepository
+        from app.modules.services.service import ServiceManager
+
+        photo = proof_photo
+        if not photo:
+            reports = await self.repo.list_reports(visit.id)
+            photo = next((row.proof_photo for row in reports if getattr(row, "proof_photo", None)), None)
+        await ServiceManager(ServiceRepository(self.repo.session), self.audit_repo).complete_from_job(
+            request_id=getattr(visit, "service_request_id", None),
+            senior_id=visit.senior_id,
+            service_slug=getattr(visit, "service_slug", None),
+            proof_photo=photo,
+            actor=actor,
+        )
