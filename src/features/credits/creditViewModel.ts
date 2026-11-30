@@ -29,6 +29,13 @@ export function transactionSignedAmount(row: CreditTransaction): string {
   return row.transactionType === 'DEDUCTION' ? `-${value}` : `+${value}`;
 }
 
+export function transactionShortfallLabel(row: CreditTransaction): string | null {
+  if (row.transactionType !== 'DEDUCTION' || row.shortfallAmount <= 0) {
+    return null;
+  }
+  return `Short ${formatCreditAmount(row.shortfallAmount)}`;
+}
+
 export function transactionIcon(row: CreditTransaction): IconName {
   const title = transactionTitle(row).toLowerCase();
   if (row.category === 'EMERGENCY' || title.includes('emergency') || title.includes('ambulance')) {

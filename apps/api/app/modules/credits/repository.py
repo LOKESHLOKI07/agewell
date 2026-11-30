@@ -9,6 +9,7 @@ from app.modules.credits.models import (
     CATEGORY_SERVICE,
     CreditAccount,
     CreditTransaction,
+    EXPENSE_APPROVED,
     ServiceExpense,
     TX_ALLOCATION,
     TX_DEDUCTION,
@@ -44,6 +45,16 @@ class CreditRepository:
             select(CreditAccount).where(CreditAccount.senior_id == senior_id)
         )
         return list(result.scalars().all())
+
+    async def sum_shortfall(self, senior_id: UUID, category: str) -> float:
+        result = await self.session.execute(
+            select(func.coalesce(func.sum(ServiceExpense.shortfall_amount), 0)).where(
+                ServiceExpense.senior_id == senior_id,
+                ServiceExpense.category == category,
+                ServiceExpense.status == EXPENSE_APPROVED,
+            )
+        )
+        return float(result.scalar_one())
 
     async def get_allocation(self, senior_id: UUID, category: str) -> Optional[CreditTransaction]:
         result = await self.session.execute(

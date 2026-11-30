@@ -38,6 +38,7 @@ export const ADMIN_NAV: readonly AdminNavItem[] = [
   { key: 'credits', href: '/(admin)/credit-expenses', label: 'Credits', icon: 'hand-heart' },
   { key: 'emergencies', href: '/(admin)/emergencies', label: 'Emergencies', icon: 'warning-outline', mobileTab: true },
   { key: 'notifications', href: '/(admin)/notifications', label: 'Notifications', icon: 'notifications-outline' },
+  { key: 'cities', href: '/(admin)/cities', label: 'Cities', icon: 'location' },
   { key: 'audit', href: '/(admin)/audit', label: 'Audit Logs', icon: 'document-text-outline' },
   { key: 'profile', href: '/(admin)/profile', label: 'Settings', icon: 'settings-outline' },
 ];
@@ -47,7 +48,7 @@ export const ADMIN_NAV_GROUPS: { title: string; keys: string[] }[] = [
   { title: 'People', keys: ['users', 'seniors', 'careManagers'] },
   { title: 'Care operations', keys: ['visits', 'appointments', 'services', 'addonServices', 'requests', 'emergencies'] },
   { title: 'Programs', keys: ['community', 'memberships', 'credits', 'serviceItems'] },
-  { title: 'System', keys: ['notifications', 'audit', 'profile'] },
+  { title: 'System', keys: ['cities', 'notifications', 'audit', 'profile'] },
 ];
 
 export const ADMIN_MORE_HREF = '/(admin)/more';

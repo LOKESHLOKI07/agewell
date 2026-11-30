@@ -8,6 +8,7 @@ export interface CreditAccountBalance {
   allocatedAmount: number;
   spentAmount: number;
   availableBalance: number;
+  shortfallAmount: number;
 }
 
 export interface CreditBalances {
@@ -15,6 +16,7 @@ export interface CreditBalances {
   service: CreditAccountBalance;
   emergency: CreditAccountBalance;
   totalSpentAmount: number;
+  totalShortfallAmount: number;
 }
 
 export interface CreditTransaction {
@@ -23,6 +25,7 @@ export interface CreditTransaction {
   category: CreditCategory;
   transactionType: CreditTransactionType;
   amount: number;
+  shortfallAmount: number;
   status: CreditTransactionStatus;
   description: string | null;
   membershipId: string | null;
@@ -39,6 +42,8 @@ export interface ServiceExpense {
   seniorId: string;
   category: CreditCategory;
   amount: number;
+  deductedAmount: number | null;
+  shortfallAmount: number;
   description: string | null;
   status: ExpenseStatus;
   serviceRequestId: string | null;
@@ -58,14 +63,17 @@ export interface CreditBalancesResponse {
     allocated_amount: number;
     spent_amount: number;
     available_balance: number;
+    shortfall_amount?: number;
   };
   emergency: {
     category: CreditCategory;
     allocated_amount: number;
     spent_amount: number;
     available_balance: number;
+    shortfall_amount?: number;
   };
   total_spent_amount: number;
+  total_shortfall_amount?: number;
 }
 
 export interface CreditTransactionResponse {
@@ -74,6 +82,7 @@ export interface CreditTransactionResponse {
   category: CreditCategory;
   transaction_type: CreditTransactionType;
   amount: number;
+  shortfall_amount?: number;
   status: CreditTransactionStatus;
   description: string | null;
   membership_id: string | null;
@@ -90,6 +99,8 @@ export interface ServiceExpenseResponse {
   senior_id: string;
   category: CreditCategory;
   amount: number;
+  deducted_amount?: number | null;
+  shortfall_amount?: number;
   description: string | null;
   status: ExpenseStatus;
   service_request_id: string | null;

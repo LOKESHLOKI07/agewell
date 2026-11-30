@@ -343,7 +343,7 @@ async def test_rejected_expense_does_not_deduct(client):
 
 
 @pytest.mark.asyncio
-async def test_duplicate_approval_and_insufficient_balance(client):
+async def test_duplicate_approval_and_partial_shortfall(client):
     senior = auth_header(await register_senior(client, unique_email("credit-guard")))
     admin = auth_header(await login(client, ADMIN_EMAIL))
     care = await provision_care(client, admin)
@@ -375,14 +375,35 @@ async def test_duplicate_approval_and_insufficient_balance(client):
         json={"service_request_id": second_id, "amount": 800, "description": "Companion visit"},
     )
     assert oversized.status_code == 200, oversized.text
-    failed = await client.post(
+    partial = await client.post(
         f"/api/v1/credits/expenses/{oversized.json()['id']}/approve",
         headers=admin,
     )
-    assert failed.status_code == 409
-    assert "Insufficient" in failed.json()["detail"]
+    assert partial.status_code == 200, partial.text
+    body = partial.json()
+    assert body["status"] == "APPROVED"
+    assert body["amount"] == 800
+    assert body["deducted_amount"] == 500
+    assert body["shortfall_amount"] == 300
     balances = (await client.get("/api/v1/credits/balances", headers=senior)).json()
-    assert balances["service"]["available_balance"] == 500
+    assert balances["service"]["available_balance"] == 0
+    assert balances["service"]["shortfall_amount"] == 300
+    assert balances["total_shortfall_amount"] == 300
+
+    senior_inbox = await client.get(
+        "/api/v1/notifications/",
+        headers=senior,
+        params={"limit": 20, "offset": 0},
+    )
+    assert senior_inbox.status_code == 200, senior_inbox.text
+    shortfall_notes = [
+        item
+        for item in senior_inbox.json()["items"]
+        if item.get("title") == "Credits deducted · shortfall"
+        and "₹500" in (item.get("message") or "")
+        and "short ₹300" in (item.get("message") or "")
+    ]
+    assert shortfall_notes, senior_inbox.text
 
 
 @pytest.mark.asyncio
@@ -423,8 +444,13 @@ async def test_admin_records_actual_amount_and_member_balance_updates(client):
         headers=admin,
         json={"senior_id": me["id"], "amount": 3000, "description": "Bulk grocery", "category": "SERVICE"},
     )
-    assert oversized.status_code == 409
-    assert (await client.get("/api/v1/credits/balances", headers=senior)).json()["service"]["available_balance"] == 2150
+    assert oversized.status_code == 200, oversized.text
+    assert oversized.json()["deducted_amount"] == 2150
+    assert oversized.json()["shortfall_amount"] == 850
+    balances = (await client.get("/api/v1/credits/balances", headers=senior)).json()
+    assert balances["service"]["available_balance"] == 0
+    assert balances["service"]["shortfall_amount"] == 850
+    assert balances["total_shortfall_amount"] == 850
 
 
 @pytest.mark.asyncio
@@ -486,10 +512,18 @@ async def test_concurrent_approvals_never_go_negative(client):
         client.post(f"/api/v1/credits/expenses/{second.json()['id']}/approve", headers=admin),
     )
     statuses = sorted(item.status_code for item in results)
-    assert statuses == [200, 409]
+    assert statuses == [200, 200]
+    bodies = [item.json() for item in results]
+    deducted_total = sum(float(item["deducted_amount"]) for item in bodies)
+    shortfall_total = sum(float(item["shortfall_amount"]) for item in bodies)
+    assert deducted_total == 2500
+    assert shortfall_total == 1500
     balances = (await client.get("/api/v1/credits/balances", headers=senior)).json()
-    assert balances["service"]["available_balance"] == 500
+    assert balances["service"]["available_balance"] == 0
     assert balances["service"]["available_balance"] >= 0
+    assert balances["service"]["shortfall_amount"] == 1500
     history = (await client.get("/api/v1/credits/transactions", headers=senior)).json()
     deductions = [item for item in history["items"] if item["transaction_type"] == "DEDUCTION"]
-    assert len(deductions) == 1
+    assert len(deductions) == 2
+    assert sum(float(item["amount"]) for item in deductions) == 2500
+    assert sum(float(item["shortfall_amount"]) for item in deductions) == 1500

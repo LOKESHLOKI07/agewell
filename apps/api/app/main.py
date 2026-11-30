@@ -9,6 +9,15 @@ from app.modules.emergency.escalation import start_escalation_worker, stop_escal
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from app.db.session import AsyncSessionLocal
+    from app.modules.cities.bootstrap import bootstrap_service_cities
+
+    try:
+        async with AsyncSessionLocal() as session:
+            await bootstrap_service_cities(session)
+    except Exception:
+        # Migrations may not have run yet; in-memory defaults still work.
+        pass
     await start_escalation_worker()
     try:
         yield

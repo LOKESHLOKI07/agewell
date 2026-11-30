@@ -10,6 +10,7 @@ class CreditAccountBalance(BaseModel):
     allocated_amount: float
     spent_amount: float
     available_balance: float
+    shortfall_amount: float = 0
 
 
 class CreditBalancesResponse(BaseModel):
@@ -17,6 +18,7 @@ class CreditBalancesResponse(BaseModel):
     service: CreditAccountBalance
     emergency: CreditAccountBalance
     total_spent_amount: float
+    total_shortfall_amount: float = 0
 
 
 class CreditTransactionResponse(BaseModel):
@@ -27,6 +29,7 @@ class CreditTransactionResponse(BaseModel):
     category: str
     transaction_type: str
     amount: float
+    shortfall_amount: float = 0
     status: str
     description: Optional[str] = None
     membership_id: Optional[UUID4] = None
@@ -72,6 +75,8 @@ class ExpenseResponse(BaseModel):
     senior_id: UUID4
     category: str
     amount: float
+    deducted_amount: Optional[float] = None
+    shortfall_amount: float = 0
     description: Optional[str] = None
     status: str
     service_request_id: Optional[UUID4] = None

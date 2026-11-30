@@ -124,7 +124,15 @@ export function AdminCreditExpensesScreen() {
     onSuccess: async (expense) => {
       await queryClient.invalidateQueries({ queryKey: creditQueryKeys.all });
       if (expense.status === 'APPROVED') {
-        Alert.alert('Approved', 'Credits were deducted and this expense is marked approved.');
+        const deducted = expense.deductedAmount ?? expense.amount;
+        const shortfallNote =
+          expense.shortfallAmount > 0
+            ? ` Shortfall ${formatCreditAmount(expense.shortfallAmount)} notified to the member.`
+            : '';
+        Alert.alert(
+          'Approved',
+          `${formatCreditAmount(deducted)} deducted from ${creditCategoryLabel(expense.category)}.${shortfallNote}`,
+        );
       } else if (expense.status === 'REJECTED') {
         Alert.alert('Rejected', 'Expense was rejected. No credits were deducted.');
       }
@@ -158,13 +166,21 @@ export function AdminCreditExpensesScreen() {
         category,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (expense) => {
       setAmount('');
       setDescription('');
       setStatus('APPROVED');
       setOffset(0);
       await queryClient.invalidateQueries({ queryKey: creditQueryKeys.all });
-      Alert.alert('Saved', 'The amount was deducted from this member’s credit balance.');
+      const deducted = expense.deductedAmount ?? expense.amount;
+      const shortfallNote =
+        expense.shortfallAmount > 0
+          ? ` Shortfall ${formatCreditAmount(expense.shortfallAmount)} was recorded and the member was notified.`
+          : '';
+      Alert.alert(
+        'Saved',
+        `${formatCreditAmount(deducted)} deducted from ${creditCategoryLabel(expense.category)}.${shortfallNote}`,
+      );
     },
     onError: (error) => {
       Alert.alert('Could not save', getApiErrorMessage(error));
@@ -172,6 +188,11 @@ export function AdminCreditExpensesScreen() {
   });
 
   const selectedPot = category === 'EMERGENCY' ? balances.data?.emergency : balances.data?.service;
+  const enteredAmount = Number(amount);
+  const previewShortfall =
+    selectedPot && Number.isFinite(enteredAmount) && enteredAmount > selectedPot.availableBalance
+      ? Number((enteredAmount - selectedPot.availableBalance).toFixed(2))
+      : 0;
   const listItems = (query.data?.items ?? []).filter((item) => item.id !== focused.data?.id);
 
   return (
@@ -220,6 +241,12 @@ export function AdminCreditExpensesScreen() {
           ) : null}
           {seniorId && balances.data && selectedPot && selectedPot.allocatedAmount === 0 ? (
             <Text style={styles.warn}>This member has no credit pot yet. Activate their membership first.</Text>
+          ) : null}
+          {seniorId && balances.data && selectedPot && previewShortfall > 0 ? (
+            <Text style={styles.warn}>
+              Available credit covers {formatCreditAmount(selectedPot.availableBalance)}. Shortfall{' '}
+              {formatCreditAmount(previewShortfall)} will be recorded and the member notified.
+            </Text>
           ) : null}
           <TextField
             label="Actual amount (₹)"
@@ -305,6 +332,12 @@ function ExpenseCard({
         {memberName ?? 'Member'} · {creditCategoryLabel(item.category)} · {item.status}
       </Text>
       <Text style={styles.amount}>{formatCreditAmount(item.amount)}</Text>
+      {item.status === 'APPROVED' && item.deductedAmount != null ? (
+        <Text style={styles.meta}>
+          Deducted {formatCreditAmount(item.deductedAmount)}
+          {item.shortfallAmount > 0 ? ` · Short ${formatCreditAmount(item.shortfallAmount)}` : ''}
+        </Text>
+      ) : null}
       <Text style={styles.meta}>
         {item.createdAt ? formatShortDate(item.createdAt) : 'Just submitted'}
         {item.rejectionReason ? ` · ${item.rejectionReason}` : ''}

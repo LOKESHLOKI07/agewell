@@ -20,7 +20,7 @@ import { AdminScreen } from './components/AdminScreen';
 import { AdminSearchPicker } from './components/AdminSearchPicker';
 import { deleteAdminSenior } from './api';
 import { useDeletePeopleRecords } from './hooks/useDeletePeopleRecords';
-import { useAdminSeniors, useAdminUsers, useCreateAdminSenior } from './hooks';
+import { useAdminSeniors, useAdminServiceCities, useAdminUsers, useCreateAdminSenior } from './hooks';
 import {
   AdminSuccessDialog,
   registerSuccessNotice,
@@ -37,16 +37,19 @@ const SENIOR_SEGMENTS: { value: AdminSeniorSegment; label: string }[] = [
   { value: 'in_area_no_membership', label: 'In area · no membership' },
 ];
 
-const CITY_FILTER_OPTIONS = SERVICE_CITY_OPTIONS.map((item) => ({
-  value: item.value,
-  label: item.label,
-}));
-
 export function AdminSeniorsScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const currentUser = useAuthStore((state) => state.user);
   const superStaff = isSuperStaff(currentUser);
   const { isDesktop } = useAdminLayout();
+  const citiesQuery = useAdminServiceCities(false);
+  const cityFilterOptions = useMemo(() => {
+    const rows = citiesQuery.data ?? [];
+    if (!rows.length) {
+      return SERVICE_CITY_OPTIONS.map((item) => ({ value: item.value, label: item.label }));
+    }
+    return rows.map((item) => ({ value: item.slug, label: item.label }));
+  }, [citiesQuery.data]);
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState(typeof params.q === 'string' ? params.q : '');
   const [segment, setSegment] = useState<AdminSeniorSegment | undefined>(undefined);
@@ -101,7 +104,7 @@ export function AdminSeniorsScreen() {
           <AdminFilterChips
             label="City"
             value={city}
-            options={CITY_FILTER_OPTIONS}
+            options={cityFilterOptions}
             onChange={(next) => {
               setCity(next);
               setOffset(0);

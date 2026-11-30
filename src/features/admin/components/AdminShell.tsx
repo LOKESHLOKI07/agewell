@@ -24,7 +24,9 @@ export function AdminShell({ children }: AdminShellProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((state) => state.user);
-  const navCatalog = isSuperStaff(user) ? ADMIN_NAV : ADMIN_NAV.filter((item) => item.key !== 'audit');
+  const navCatalog = isSuperStaff(user)
+    ? ADMIN_NAV
+    : ADMIN_NAV.filter((item) => item.key !== 'audit' && item.key !== 'cities');
   const scopeLabel = staffScopeLabel(user);
   const openEmergencies = useAdminEmergencies({ limit: 1, offset: 0, status: 'OPEN' });
   const unreadNotifications = useAdminNotifications({ limit: 1, offset: 0, isRead: false });

@@ -2,6 +2,7 @@ import {
   creditCategoryLabel,
   creditProgress,
   formatCreditAmount,
+  transactionShortfallLabel,
   transactionSignedAmount,
   transactionTitle,
 } from '../creditViewModel';
@@ -13,6 +14,7 @@ const baseTx: CreditTransaction = {
   category: 'SERVICE',
   transactionType: 'DEDUCTION',
   amount: 350,
+  shortfallAmount: 0,
   status: 'COMPLETED',
   description: 'Grocery & Shopping',
   membershipId: null,
@@ -33,6 +35,7 @@ describe('credit view model', () => {
         allocatedAmount: 2500,
         spentAmount: 650,
         availableBalance: 1850,
+        shortfallAmount: 0,
       }),
     ).toBeCloseTo(0.26);
     expect(creditCategoryLabel('EMERGENCY')).toBe('Emergency Credit');
@@ -49,5 +52,16 @@ describe('credit view model', () => {
         amount: 2500,
       }),
     ).toContain('+');
+  });
+
+  it('labels shortfall on partial deductions', () => {
+    expect(transactionShortfallLabel(baseTx)).toBeNull();
+    expect(
+      transactionShortfallLabel({
+        ...baseTx,
+        amount: 100,
+        shortfallAmount: 150,
+      }),
+    ).toMatch(/Short/);
   });
 });

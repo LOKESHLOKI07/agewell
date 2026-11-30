@@ -1,6 +1,7 @@
 import type { AuthRole } from '@/features/auth/authTypes';
 import { isAuthRole } from '@/features/auth/authTypes';
 import { isServiceCity } from '@/features/auth/serviceCities';
+import type { AdminServiceCity, AdminServiceTier } from './types';
 import { toListPage } from '@/features/home/api/mappers';
 import type { NotificationPriority } from '@/features/home/types/home';
 import { toIsoDate } from '@/utils/date';
@@ -271,6 +272,39 @@ export function toAdminAuditLog(payload: unknown): AdminAuditLog {
     changes: asOptionalString(data.changes),
     createdAt: asOptionalString(data.created_at),
   };
+}
+
+function asServiceTier(value: unknown): AdminServiceTier {
+  return value === 'tier2' ? 'tier2' : 'tier1';
+}
+
+export function toAdminServiceCity(payload: unknown): AdminServiceCity {
+  const data = asRecord(payload, 'service city');
+  const keywordsRaw = data.keywords;
+  const keywords = Array.isArray(keywordsRaw)
+    ? keywordsRaw.map((item) => String(item).trim().toLowerCase()).filter(Boolean)
+    : [];
+  const slug = asString(data.slug, 'service city.slug').toLowerCase();
+  return {
+    id: asId(data.id, 'service city.id'),
+    slug,
+    label: asString(data.label, 'service city.label'),
+    hint: asOptionalString(data.hint) ?? '',
+    tier: asServiceTier(data.tier),
+    keywords,
+    minLat: asOptionalNumber(data.min_lat),
+    maxLat: asOptionalNumber(data.max_lat),
+    minLng: asOptionalNumber(data.min_lng),
+    maxLng: asOptionalNumber(data.max_lng),
+    sortOrder: typeof data.sort_order === 'number' ? data.sort_order : 0,
+    isActive: Boolean(data.is_active),
+  };
+}
+
+export function toAdminServiceCityList(payload: unknown): AdminServiceCity[] {
+  const data = asRecord(payload, 'service cities');
+  const items = Array.isArray(data.items) ? data.items : [];
+  return items.map(toAdminServiceCity);
 }
 
 export function adminUserCreateBody(input: {

@@ -10,10 +10,12 @@ import {
   autoAssignAdminServiceRequest,
   approveAdminCareManager,
   createAdminCareManager,
+  createAdminServiceCity,
   provisionAdminStaff,
   createAdminSenior,
   createAdminService,
   createAdminUser,
+  fetchAdminServiceCities,
   cancelAdminMembershipRecord,
   createAdminVisit,
   fetchAdminAppointments,
@@ -57,6 +59,7 @@ import {
   updateAdminServiceRequest,
   updateAdminUser,
   updateAdminVisit,
+  updateAdminServiceCity,
 } from './api';
 import { fetchCareActivities, updateCareActivity } from '@/features/membership/careManagerApi';
 import type { CareActivityUpdate } from '@/features/membership/careManagerTypes';
@@ -68,6 +71,8 @@ import type {
   AdminSeniorCreate,
   AdminSeniorUpdate,
   AdminStaffProvision,
+  AdminServiceCityCreate,
+  AdminServiceCityUpdate,
   AdminUserCreate,
   AdminUserUpdate,
   CaseloadTransferMode,
@@ -674,4 +679,32 @@ export function useAdminMedicalRecords(seniorId: string | undefined) {
     () => fetchAdminMedicalRecords(seniorId as string),
     Boolean(seniorId),
   );
+}
+
+export function useAdminServiceCities(includeInactive = false) {
+  return useStaffQuery(
+    adminQueryKeys.cities(includeInactive),
+    () => fetchAdminServiceCities(includeInactive),
+  );
+}
+
+export function useCreateAdminServiceCity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: AdminServiceCityCreate) => createAdminServiceCity(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'cities'] });
+    },
+  });
+}
+
+export function useUpdateAdminServiceCity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: AdminServiceCityUpdate & { id: string }) =>
+      updateAdminServiceCity(id, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'cities'] });
+    },
+  });
 }

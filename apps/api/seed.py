@@ -716,6 +716,11 @@ async def repair_care_manager_assignment(session: AsyncSession) -> None:
 
 async def seed_data():
     async with AsyncSessionLocal() as session:
+        from app.modules.cities.bootstrap import bootstrap_service_cities
+
+        city_count = await bootstrap_service_cities(session)
+        print(f"Service cities ready ({city_count}).")
+
         existing = (
             await session.execute(select(User).where(User.email == "senior@example.com"))
         ).scalar_one_or_none()

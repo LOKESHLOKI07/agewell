@@ -9,7 +9,10 @@ import { adminOverflowNav } from './selectors';
 
 export function AdminMoreScreen() {
   const user = useAuthStore((state) => state.user);
-  const items = adminOverflowNav().filter((item) => item.key !== 'audit' || isSuperStaff(user));
+  const items = adminOverflowNav().filter(
+    (item) =>
+      (item.key !== 'audit' && item.key !== 'cities') || isSuperStaff(user),
+  );
   return (
     <AdminScreen title="More" subtitle="Additional operations screens.">
       <View style={styles.list}>

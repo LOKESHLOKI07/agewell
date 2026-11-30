@@ -16,6 +16,7 @@ import {
   creditProgress,
   formatCreditAmount,
   transactionIcon,
+  transactionShortfallLabel,
   transactionSignedAmount,
   transactionTitle,
   transactionWhen,
@@ -107,12 +108,18 @@ function CreditPotCard({
           Available: {formatCreditAmount(account.availableBalance)}
         </Text>
       </View>
+      {account.shortfallAmount > 0 ? (
+        <Text style={styles.potShortfall} numberOfLines={1}>
+          Shortfall pending: {formatCreditAmount(account.shortfallAmount)}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 function TransactionRow({ row }: { row: CreditTransaction }) {
   const debit = row.transactionType === 'DEDUCTION';
+  const shortfall = transactionShortfallLabel(row);
   return (
     <View style={styles.txRow}>
       <IconWell tone={row.category === 'EMERGENCY' ? 'emergency' : 'primary'} size={40}>
@@ -127,7 +134,9 @@ function TransactionRow({ row }: { row: CreditTransaction }) {
           {transactionTitle(row)}
         </Text>
         <Text style={styles.txMeta} numberOfLines={1}>
-          {[transactionWhen(row), row.createdAt ? formatTime(row.createdAt) : null].filter(Boolean).join(', ')}
+          {[transactionWhen(row), row.createdAt ? formatTime(row.createdAt) : null, shortfall]
+            .filter(Boolean)
+            .join(', ')}
         </Text>
       </View>
       <View style={styles.txRight}>
@@ -227,6 +236,11 @@ export function CreditBalanceScreen({ showBack = true }: { showBack?: boolean })
                 Service: {formatCreditAmount(balances.data.service.spentAmount)} · Emergency:{' '}
                 {formatCreditAmount(balances.data.emergency.spentAmount)}
               </Text>
+              {balances.data.totalShortfallAmount > 0 ? (
+                <Text style={styles.footerShortfall} numberOfLines={1}>
+                  Shortfall: {formatCreditAmount(balances.data.totalShortfallAmount)}
+                </Text>
+              ) : null}
             </View>
             <View style={styles.footerRight}>
               <Text style={styles.footerTotal}>{formatCreditAmount(balances.data.totalSpentAmount)}</Text>
@@ -334,6 +348,10 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
   },
+  potShortfall: {
+    ...typography.captionStrong,
+    color: colors.emergency,
+  },
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -432,6 +450,11 @@ const styles = StyleSheet.create({
   footerSplit: {
     ...typography.caption,
     color: colors.textMuted,
+    marginTop: 2,
+  },
+  footerShortfall: {
+    ...typography.captionStrong,
+    color: colors.emergency,
     marginTop: 2,
   },
   footerRight: {

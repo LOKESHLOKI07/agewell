@@ -2,23 +2,36 @@ import type { ServiceTier } from './serviceArea';
 
 type StaffRole = 'SENIOR' | 'FAMILY' | 'CARE_MANAGER' | 'ADMIN' | 'OPERATIONS';
 
-export type ServiceCity = 'mumbai' | 'chandrapur';
+/** City slug (e.g. mumbai, chandrapur, chennai). */
+export type ServiceCity = string;
 
-export const SERVICE_CITIES: readonly ServiceCity[] = ['mumbai', 'chandrapur'] as const;
+export type ServiceCityOption = {
+  value: ServiceCity;
+  label: string;
+  hint: string;
+  tier?: ServiceTier;
+};
 
-export const SERVICE_CITY_OPTIONS: readonly { value: ServiceCity; label: string; hint: string }[] = [
-  { value: 'mumbai', label: 'Mumbai', hint: 'Kandivali & Borivali' },
-  { value: 'chandrapur', label: 'Chandrapur', hint: 'Warora, Bhadravati & Wani' },
-];
+/** Fallback when the cities API has not loaded yet. */
+export const SERVICE_CITY_OPTIONS: readonly ServiceCityOption[] = [
+  { value: 'mumbai', label: 'Mumbai', hint: 'Kandivali & Borivali', tier: 'tier1' },
+  { value: 'chandrapur', label: 'Chandrapur', hint: 'Warora, Bhadravati & Wani', tier: 'tier2' },
+] as const;
+
+export const SERVICE_CITIES: readonly ServiceCity[] = SERVICE_CITY_OPTIONS.map((item) => item.value);
 
 export function isServiceCity(value: unknown): value is ServiceCity {
-  return value === 'mumbai' || value === 'chandrapur';
+  return typeof value === 'string' && /^[a-z][a-z0-9_-]*$/.test(value);
 }
 
-export function serviceCityLabel(city: ServiceCity | null | undefined): string {
-  if (city === 'mumbai') return 'Mumbai';
-  if (city === 'chandrapur') return 'Chandrapur';
-  return 'All cities';
+export function serviceCityLabel(
+  city: ServiceCity | null | undefined,
+  options: readonly ServiceCityOption[] = SERVICE_CITY_OPTIONS,
+): string {
+  if (!city) return 'All cities';
+  const known = options.find((item) => item.value === city);
+  if (known) return known.label;
+  return city.charAt(0).toUpperCase() + city.slice(1);
 }
 
 export function serviceCityFromTier(tier: ServiceTier | null | undefined): ServiceCity | null {
@@ -34,6 +47,7 @@ export function isSuperStaff(user: { role: StaffRole; serviceCity?: ServiceCity 
 
 export function staffScopeLabel(
   user: { role: StaffRole; serviceCity?: ServiceCity | null } | null | undefined,
+  options: readonly ServiceCityOption[] = SERVICE_CITY_OPTIONS,
 ): string {
   if (!user) return 'Staff';
   if (user.role !== 'ADMIN' && user.role !== 'OPERATIONS') {
@@ -45,6 +59,6 @@ export function staffScopeLabel(
   if (!user.serviceCity) {
     return user.role === 'ADMIN' ? 'Super admin' : 'Operations';
   }
-  const city = serviceCityLabel(user.serviceCity);
+  const city = serviceCityLabel(user.serviceCity, options);
   return user.role === 'ADMIN' ? `${city} admin` : `${city} operations`;
 }

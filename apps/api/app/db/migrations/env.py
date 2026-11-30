@@ -34,6 +34,7 @@ import app.modules.attendance.models
 import app.modules.deliveries.models
 import app.modules.training.models
 import app.modules.credits.models
+import app.modules.cities.models
 
 config = context.config
 # Prefer runtime DATABASE_URL (e.g. agewell_test under pytest) over alembic.ini.

@@ -49,18 +49,24 @@ from app.modules.services.models import Service, ServiceRequest
 from app.modules.users.models import RoleEnum, User
 
 
-def _empty_balance(category: str) -> CreditAccountBalance:
+def _empty_balance(category: str, *, shortfall_amount: float = 0) -> CreditAccountBalance:
     return CreditAccountBalance(
         category=category,  # type: ignore[arg-type]
         allocated_amount=0,
         spent_amount=0,
         available_balance=0,
+        shortfall_amount=shortfall_amount,
     )
 
 
-def _account_balance(account: Optional[CreditAccount], category: str) -> CreditAccountBalance:
+def _account_balance(
+    account: Optional[CreditAccount],
+    category: str,
+    *,
+    shortfall_amount: float = 0,
+) -> CreditAccountBalance:
     if account is None:
-        return _empty_balance(category)
+        return _empty_balance(category, shortfall_amount=shortfall_amount)
     allocated = Decimal(str(account.allocated_amount))
     available = Decimal(str(account.available_balance))
     spent = allocated - available
@@ -71,6 +77,7 @@ def _account_balance(account: Optional[CreditAccount], category: str) -> CreditA
         allocated_amount=money_float(allocated),
         spent_amount=money_float(spent),
         available_balance=money_float(available),
+        shortfall_amount=round(float(shortfall_amount), 2),
     )
 
 
@@ -81,6 +88,7 @@ def _tx_response(row: CreditTransaction) -> CreditTransactionResponse:
         category=row.category,
         transaction_type=row.transaction_type,
         amount=money_float(row.amount),
+        shortfall_amount=money_float(getattr(row, "shortfall_amount", 0) or 0),
         status=row.status,
         description=row.description,
         membership_id=row.membership_id,
@@ -94,11 +102,14 @@ def _tx_response(row: CreditTransaction) -> CreditTransactionResponse:
 
 
 def _expense_response(row: ServiceExpense) -> ExpenseResponse:
+    deducted = getattr(row, "deducted_amount", None)
     return ExpenseResponse(
         id=row.id,
         senior_id=row.senior_id,
         category=row.category,
         amount=money_float(row.amount),
+        deducted_amount=money_float(deducted) if deducted is not None else None,
+        shortfall_amount=money_float(getattr(row, "shortfall_amount", 0) or 0),
         description=row.description,
         status=row.status,
         service_request_id=row.service_request_id,
@@ -188,13 +199,24 @@ class CreditService:
     async def get_balances(self, senior_id: UUID) -> CreditBalancesResponse:
         await self.ensure_allocated(senior_id)
         accounts = {row.category: row for row in await self.repo.list_accounts(senior_id)}
-        service = _account_balance(accounts.get(CATEGORY_SERVICE), CATEGORY_SERVICE)
-        emergency = _account_balance(accounts.get(CATEGORY_EMERGENCY), CATEGORY_EMERGENCY)
+        service_shortfall = await self.repo.sum_shortfall(senior_id, CATEGORY_SERVICE)
+        emergency_shortfall = await self.repo.sum_shortfall(senior_id, CATEGORY_EMERGENCY)
+        service = _account_balance(
+            accounts.get(CATEGORY_SERVICE),
+            CATEGORY_SERVICE,
+            shortfall_amount=service_shortfall,
+        )
+        emergency = _account_balance(
+            accounts.get(CATEGORY_EMERGENCY),
+            CATEGORY_EMERGENCY,
+            shortfall_amount=emergency_shortfall,
+        )
         return CreditBalancesResponse(
             senior_id=senior_id,
             service=service,
             emergency=emergency,
             total_spent_amount=round(service.spent_amount + emergency.spent_amount, 2),
+            total_shortfall_amount=round(service.shortfall_amount + emergency.shortfall_amount, 2),
         )
 
     async def list_transactions(
@@ -291,10 +313,19 @@ class CreditService:
     async def _notify_member_credit_deducted(self, expense: ServiceExpense) -> None:
         """Tell the senior and linked family that credits were deducted."""
         pot = "Emergency Credit" if expense.category == CATEGORY_EMERGENCY else "Service Credit"
-        amount_label = self._amount_label(expense.amount)
+        deducted = getattr(expense, "deducted_amount", None)
+        deducted_value = Decimal(str(deducted if deducted is not None else expense.amount))
+        shortfall = Decimal(str(getattr(expense, "shortfall_amount", 0) or 0))
+        deducted_label = self._amount_label(deducted_value)
+        shortfall_label = self._amount_label(shortfall)
         description = (expense.description or "").strip() or "Service expense"
-        title = "Credits deducted"
+        title = "Credits deducted" if shortfall <= 0 else "Credits deducted · shortfall"
         action_ref = f"credits:{expense.id}"
+        shortfall_note = (
+            f" You are short {shortfall_label}."
+            if shortfall > 0
+            else ""
+        )
         senior = await self.session.get(Senior, expense.senior_id)
         senior_name = " ".join(
             part for part in (getattr(senior, "first_name", None), getattr(senior, "last_name", None)) if part
@@ -304,7 +335,7 @@ class CreditService:
                 user_id=senior.user_id,
                 title=title,
                 message=(
-                    f"{amount_label} was deducted from {pot} · {description}. "
+                    f"{deducted_label} was deducted from {pot} · {description}.{shortfall_note} "
                     "Check Credit Balance for details."
                 ),
                 priority=NotificationPriority.IMPORTANT,
@@ -317,7 +348,7 @@ class CreditService:
                 user_id=user_id,
                 title=title,
                 message=(
-                    f"{amount_label} was deducted from {senior_name}'s {pot} · {description}. "
+                    f"{deducted_label} was deducted from {senior_name}'s {pot} · {description}.{shortfall_note} "
                     "Check Credit Balance for details."
                 ),
                 priority=NotificationPriority.IMPORTANT,
@@ -523,15 +554,16 @@ class CreditService:
                 detail="Credit account has not been allocated for this member.",
             )
 
-        amount = Decimal(str(expense.amount))
-        available = Decimal(str(account.available_balance))
-        if available < amount:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Insufficient credit balance for this expense.",
-            )
+        billed = Decimal(str(expense.amount)).quantize(Decimal("0.01"))
+        available = Decimal(str(account.available_balance)).quantize(Decimal("0.01"))
+        if available < 0:
+            available = Decimal("0.00")
+        deducted = min(available, billed).quantize(Decimal("0.01"))
+        shortfall = (billed - deducted).quantize(Decimal("0.01"))
 
-        account.available_balance = (available - amount).quantize(Decimal("0.01"))
+        account.available_balance = (available - deducted).quantize(Decimal("0.01"))
+        expense.deducted_amount = deducted
+        expense.shortfall_amount = shortfall
         expense.status = EXPENSE_APPROVED
         expense.reviewed_by_user_id = user.id
         expense.reviewed_at = datetime.now(timezone.utc)
@@ -541,7 +573,8 @@ class CreditService:
                 account_id=account.id,
                 category=expense.category,
                 transaction_type=TX_DEDUCTION,
-                amount=amount,
+                amount=deducted,
+                shortfall_amount=shortfall,
                 status=TX_COMPLETED,
                 description=expense.description,
                 service_request_id=expense.service_request_id,

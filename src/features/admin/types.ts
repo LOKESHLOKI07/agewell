@@ -5,6 +5,50 @@ import type { NotificationPriority } from '@/features/home/types/home';
 export const ADMIN_PAGE_SIZE = 20;
 export const ADMIN_DESKTOP_MIN_WIDTH = 900;
 
+export type AdminServiceTier = 'tier1' | 'tier2';
+
+export interface AdminServiceCity {
+  id: string;
+  slug: ServiceCity;
+  label: string;
+  hint: string;
+  tier: AdminServiceTier;
+  keywords: string[];
+  minLat: number | null;
+  maxLat: number | null;
+  minLng: number | null;
+  maxLng: number | null;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface AdminServiceCityCreate {
+  slug: string;
+  label: string;
+  hint?: string;
+  tier: AdminServiceTier;
+  keywords?: string[];
+  minLat?: number | null;
+  maxLat?: number | null;
+  minLng?: number | null;
+  maxLng?: number | null;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
+export interface AdminServiceCityUpdate {
+  label?: string;
+  hint?: string;
+  tier?: AdminServiceTier;
+  keywords?: string[];
+  minLat?: number | null;
+  maxLat?: number | null;
+  minLng?: number | null;
+  maxLng?: number | null;
+  sortOrder?: number;
+  isActive?: boolean;
+}
+
 export interface AdminUser {
   id: string;
   email: string;

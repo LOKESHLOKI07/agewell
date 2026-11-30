@@ -1,41 +1,111 @@
-"""Service cities for admin scoping (Mumbai vs Chandrapur).
+"""Service cities for admin scoping.
 
 Tier is a pricing property of the city. Admins are scoped by city.
 Super staff (ADMIN/OPERATIONS with no city) see every city.
+
+The in-memory registry starts with Mumbai/Chandrapur defaults and is
+refreshed from the `service_cities` table on startup and after admin edits.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.sql import ColumnElement
 
-CITY_MUMBAI = "mumbai"
-CITY_CHANDRAPUR = "chandrapur"
-SERVICE_CITIES = frozenset({CITY_MUMBAI, CITY_CHANDRAPUR})
-
-CITY_LABELS = {
-    CITY_MUMBAI: "Mumbai",
-    CITY_CHANDRAPUR: "Chandrapur",
-}
-
-CITY_TIER = {
-    CITY_MUMBAI: "tier1",
-    CITY_CHANDRAPUR: "tier2",
-}
-
-_MUMBAI_KEYWORDS = ("kandivali", "kandivli", "borivali", "borivli")
-_CHANDRAPUR_KEYWORDS = ("warora", "bhadravati", "chandrapur")
-_WANI = re.compile(r"(^|[^a-z0-9])wani([^a-z0-9]|$)")
-
-_TIER1_BOUNDS = {"minLat": 19.17, "maxLat": 19.28, "minLng": 72.81, "maxLng": 72.9}
-_TIER2_BOUNDS = {"minLat": 19.95, "maxLat": 20.35, "minLng": 78.8, "maxLng": 79.25}
+from app.modules.cities.defaults import CITY_CHANDRAPUR, CITY_MUMBAI, DEFAULT_SERVICE_CITIES
 
 _NOT_FOUND_SENIOR = "Senior not found"
 _NOT_FOUND_USER = "User not found"
+_SHORT_KEYWORD = re.compile(r"(^|[^a-z0-9])wani([^a-z0-9]|$)")
+
+
+@dataclass(frozen=True)
+class CityDefinition:
+    slug: str
+    label: str
+    hint: str = ""
+    tier: str = "tier1"
+    keywords: tuple[str, ...] = ()
+    min_lat: float | None = None
+    max_lat: float | None = None
+    min_lng: float | None = None
+    max_lng: float | None = None
+    sort_order: int = 0
+    is_active: bool = True
+
+
+def _from_default(row: dict) -> CityDefinition:
+    return CityDefinition(
+        slug=row["slug"],
+        label=row["label"],
+        hint=row.get("hint") or "",
+        tier=row.get("tier") or "tier1",
+        keywords=tuple(row.get("keywords") or ()),
+        min_lat=row.get("min_lat"),
+        max_lat=row.get("max_lat"),
+        min_lng=row.get("min_lng"),
+        max_lng=row.get("max_lng"),
+        sort_order=int(row.get("sort_order") or 0),
+        is_active=bool(row.get("is_active", True)),
+    )
+
+
+_REGISTRY: dict[str, CityDefinition] = {
+    item["slug"]: _from_default(item) for item in DEFAULT_SERVICE_CITIES
+}
+
+# Back-compat aliases used across the codebase / tests.
+SERVICE_CITIES = frozenset({CITY_MUMBAI, CITY_CHANDRAPUR})
+CITY_LABELS = {CITY_MUMBAI: "Mumbai", CITY_CHANDRAPUR: "Chandrapur"}
+CITY_TIER = {CITY_MUMBAI: "tier1", CITY_CHANDRAPUR: "tier2"}
+
+
+def list_city_definitions(*, active_only: bool = True) -> list[CityDefinition]:
+    rows = list(_REGISTRY.values())
+    if active_only:
+        rows = [row for row in rows if row.is_active]
+    return sorted(rows, key=lambda row: (row.sort_order, row.label.lower()))
+
+
+def get_city_definition(slug: str | None) -> CityDefinition | None:
+    if not slug:
+        return None
+    return _REGISTRY.get(str(slug).strip().lower())
+
+
+def service_city_slugs(*, active_only: bool = True) -> frozenset[str]:
+    return frozenset(city.slug for city in list_city_definitions(active_only=active_only))
+
+
+def _active_city_labels() -> str:
+    return " or ".join(item.label for item in list_city_definitions(active_only=True)) or "a configured city"
+
+
+def _sync_compat_aliases() -> None:
+    global SERVICE_CITIES, CITY_LABELS, CITY_TIER
+    active = list_city_definitions(active_only=True)
+    all_rows = list_city_definitions(active_only=False)
+    SERVICE_CITIES = frozenset(city.slug for city in active)
+    CITY_LABELS = {city.slug: city.label for city in all_rows}
+    CITY_TIER = {city.slug: city.tier for city in all_rows}
+
+
+def replace_city_registry(cities: list[CityDefinition]) -> None:
+    """Replace the in-memory city map (call after DB load / admin CRUD)."""
+    global _REGISTRY
+    if not cities:
+        _REGISTRY = {item["slug"]: _from_default(item) for item in DEFAULT_SERVICE_CITIES}
+    else:
+        _REGISTRY = {city.slug: city for city in cities}
+    _sync_compat_aliases()
+
+
+_sync_compat_aliases()
 
 
 def normalize_city(value: Optional[str], *, required: bool = False) -> Optional[str]:
@@ -43,15 +113,21 @@ def normalize_city(value: Optional[str], *, required: bool = False) -> Optional[
         city = None
     else:
         city = value.strip().lower() or None
-    if city is not None and city not in SERVICE_CITIES:
+    allowed = service_city_slugs(active_only=True)
+    if city is not None and city not in _REGISTRY:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="City must be Mumbai or Chandrapur.",
+            detail=f"City must be {_active_city_labels()}.",
+        )
+    if city is not None and city not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That city is inactive. Choose an active service city.",
         )
     if required and city is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Choose Mumbai or Chandrapur for this admin.",
+            detail=f"Choose {_active_city_labels()} for this admin.",
         )
     return city
 
@@ -70,24 +146,35 @@ def is_super_staff(user) -> bool:
     return user.role in (RoleEnum.ADMIN, RoleEnum.OPERATIONS) and not staff_city(user)
 
 
-def _in_bounds(lat: float, lng: float, bounds: dict) -> bool:
+def _in_bounds(lat: float, lng: float, city: CityDefinition) -> bool:
+    if None in (city.min_lat, city.max_lat, city.min_lng, city.max_lng):
+        return False
     return (
-        bounds["minLat"] <= lat <= bounds["maxLat"]
-        and bounds["minLng"] <= lng <= bounds["maxLng"]
+        city.min_lat <= lat <= city.max_lat
+        and city.min_lng <= lng <= city.max_lng
     )
+
+
+def _keyword_hit(normalized: str, keyword: str) -> bool:
+    if keyword == "wani":
+        return bool(_SHORT_KEYWORD.search(normalized))
+    return keyword in normalized
 
 
 def _city_from_text(text: str | None) -> Optional[str]:
     normalized = (text or "").strip().lower()
     if not normalized:
         return None
-    mumbai = any(keyword in normalized for keyword in _MUMBAI_KEYWORDS) or "mumbai" in normalized
-    chandrapur = any(keyword in normalized for keyword in _CHANDRAPUR_KEYWORDS) or bool(_WANI.search(normalized))
-    if mumbai and not chandrapur:
-        return CITY_MUMBAI
-    if chandrapur:
-        return CITY_CHANDRAPUR
-    return None
+    matches: list[str] = []
+    for city in list_city_definitions(active_only=True):
+        if any(_keyword_hit(normalized, keyword) for keyword in city.keywords):
+            matches.append(city.slug)
+        elif city.slug in normalized:
+            matches.append(city.slug)
+    if not matches:
+        return None
+    # Prefer the first match by sort order (already sorted).
+    return matches[0]
 
 
 def resolve_service_city(
@@ -98,10 +185,11 @@ def resolve_service_city(
     location_lng: float | None = None,
 ) -> Optional[str]:
     if location_lat is not None and location_lng is not None:
-        if _in_bounds(float(location_lat), float(location_lng), _TIER1_BOUNDS):
-            return CITY_MUMBAI
-        if _in_bounds(float(location_lat), float(location_lng), _TIER2_BOUNDS):
-            return CITY_CHANDRAPUR
+        lat = float(location_lat)
+        lng = float(location_lng)
+        for city in list_city_definitions(active_only=True):
+            if _in_bounds(lat, lng, city):
+                return city.slug
     from_query = _city_from_text(location_query)
     if from_query:
         return from_query
@@ -139,3 +227,7 @@ def apply_city_fk(stmt, count_stmt, fk_column: ColumnElement, city: Optional[str
         return stmt, count_stmt
     ids = seniors_in_city_select(city)
     return stmt.where(fk_column.in_(ids)), count_stmt.where(fk_column.in_(ids))
+
+
+def refresh_compat_aliases() -> None:
+    _sync_compat_aliases()

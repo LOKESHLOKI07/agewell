@@ -31,4 +31,5 @@ export const adminQueryKeys = {
   membershipCurrent: (seniorId: string) => ['admin', 'memberships', 'current', seniorId] as const,
   membershipUsage: (seniorId: string) => ['admin', 'memberships', 'usage', seniorId] as const,
   careActivities: (seniorId: string) => ['admin', 'careActivities', seniorId] as const,
+  cities: (includeInactive = false) => ['admin', 'cities', { includeInactive }] as const,
 };

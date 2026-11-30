@@ -10,6 +10,7 @@ import { fetchCreditTransactions } from './api';
 import {
   creditCategoryLabel,
   transactionIcon,
+  transactionShortfallLabel,
   transactionSignedAmount,
   transactionTitle,
   transactionWhen,
@@ -36,6 +37,7 @@ export function CreditHistoryScreen() {
       ) : null}
       {history.data?.items.map((row) => {
         const debit = row.transactionType === 'DEDUCTION';
+        const shortfall = transactionShortfallLabel(row);
         return (
           <View key={row.id} style={[styles.row, shadows.card]}>
             <IconWell tone={row.category === 'EMERGENCY' ? 'emergency' : 'primary'} size={40}>
@@ -53,6 +55,7 @@ export function CreditHistoryScreen() {
               <Text style={styles.meta}>
                 {[transactionWhen(row), row.createdAt ? formatTime(row.createdAt) : null].filter(Boolean).join(', ')}
               </Text>
+              {shortfall ? <Text style={styles.shortfall}>{shortfall}</Text> : null}
             </View>
             <Text style={[styles.amount, debit ? styles.debit : styles.credit]}>{transactionSignedAmount(row)}</Text>
           </View>
@@ -84,6 +87,11 @@ const styles = StyleSheet.create({
   meta: {
     ...typography.caption,
     color: colors.textSecondary,
+    marginTop: 2,
+  },
+  shortfall: {
+    ...typography.captionStrong,
+    color: colors.emergency,
     marginTop: 2,
   },
   amount: {

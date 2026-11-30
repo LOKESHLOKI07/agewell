@@ -32,6 +32,7 @@ import {
   useAdminCareManagers,
   useAdminSeniorByUserId,
   useAdminSeniors,
+  useAdminServiceCities,
   useAdminUser,
   useAdminVisits,
   useCreateAdminUser,
@@ -597,6 +598,20 @@ export function AdminUserCreateScreen() {
   const superStaff = isSuperStaff(currentUser);
   const createCityAdmin = superStaff && params.role === 'ADMIN';
   const create = useCreateAdminUser();
+  const citiesQuery = useAdminServiceCities(false);
+  const cityOptions = useMemo(() => {
+    const rows = citiesQuery.data ?? [];
+    if (!rows.length) {
+      return SERVICE_CITY_OPTIONS.map((item) => ({
+        value: item.value,
+        label: `${item.label} (${item.hint})`,
+      }));
+    }
+    return rows.map((item) => ({
+      value: item.slug,
+      label: item.hint ? `${item.label} (${item.hint})` : item.label,
+    }));
+  }, [citiesQuery.data]);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -647,10 +662,7 @@ export function AdminUserCreateScreen() {
           <AdminFilterChips
             label="City"
             value={city}
-            options={SERVICE_CITY_OPTIONS.map((item) => ({
-              value: item.value,
-              label: `${item.label} (${item.hint})`,
-            }))}
+            options={cityOptions}
             onChange={(next) => setCity(next)}
             allowAll={false}
           />
@@ -668,7 +680,7 @@ export function AdminUserCreateScreen() {
             onPress={() => {
               const nextRole = createCityAdmin ? 'ADMIN' : role;
               if (showCity && !city) {
-                setFormError('Choose Mumbai or Chandrapur.');
+                setFormError('Choose a service city.');
                 return;
               }
               setFormError(null);

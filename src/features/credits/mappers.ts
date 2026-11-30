@@ -35,6 +35,14 @@ function asNumber(value: unknown, label: string): number {
   return amount;
 }
 
+function asOptionalNumber(value: unknown, fallback = 0): number {
+  if (value == null || value === '') {
+    return fallback;
+  }
+  const amount = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(amount) ? amount : fallback;
+}
+
 function asOptionalString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
@@ -61,16 +69,23 @@ function toAccount(payload: unknown, fallback: CreditCategory): CreditAccountBal
     allocatedAmount: asNumber(data.allocated_amount, 'allocated_amount'),
     spentAmount: asNumber(data.spent_amount, 'spent_amount'),
     availableBalance: asNumber(data.available_balance, 'available_balance'),
+    shortfallAmount: asOptionalNumber(data.shortfall_amount),
   };
 }
 
 export function toCreditBalances(payload: unknown): CreditBalances {
   const data = asRecord(payload, 'credit balances') as unknown as CreditBalancesResponse;
+  const service = toAccount(data.service, 'SERVICE');
+  const emergency = toAccount(data.emergency, 'EMERGENCY');
   return {
     seniorId: asId(data.senior_id, 'senior_id'),
-    service: toAccount(data.service, 'SERVICE'),
-    emergency: toAccount(data.emergency, 'EMERGENCY'),
+    service,
+    emergency,
     totalSpentAmount: asNumber(data.total_spent_amount, 'total_spent_amount'),
+    totalShortfallAmount: asOptionalNumber(
+      data.total_shortfall_amount,
+      service.shortfallAmount + emergency.shortfallAmount,
+    ),
   };
 }
 
@@ -82,6 +97,7 @@ export function toCreditTransaction(payload: unknown): CreditTransaction {
     category: asCategory(data.category),
     transactionType: asTransactionType(data.transaction_type),
     amount: asNumber(data.amount, 'transaction.amount'),
+    shortfallAmount: asOptionalNumber(data.shortfall_amount),
     status: 'COMPLETED',
     description: asOptionalString(data.description),
     membershipId: asOptionalString(data.membership_id),
@@ -100,11 +116,14 @@ export function toCreditTransactionPage(payload: unknown): ListPage<CreditTransa
 
 export function toServiceExpense(payload: unknown): ServiceExpense {
   const data = asRecord(payload, 'service expense') as unknown as ServiceExpenseResponse;
+  const deductedRaw = data.deducted_amount;
   return {
     id: asId(data.id, 'expense.id'),
     seniorId: asId(data.senior_id, 'expense.senior_id'),
     category: asCategory(data.category),
     amount: asNumber(data.amount, 'expense.amount'),
+    deductedAmount: deductedRaw == null ? null : asNumber(deductedRaw, 'deducted_amount'),
+    shortfallAmount: asOptionalNumber(data.shortfall_amount),
     description: asOptionalString(data.description),
     status: asExpenseStatus(data.status),
     serviceRequestId: asOptionalString(data.service_request_id),

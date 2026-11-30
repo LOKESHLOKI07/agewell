@@ -48,6 +48,8 @@ import {
   toAdminSenior,
   toAdminSeniorPage,
   toAdminService,
+  toAdminServiceCity,
+  toAdminServiceCityList,
   toAdminServiceList,
   toAdminUser,
   toAdminUserPage,
@@ -68,6 +70,9 @@ import type {
   AdminSenior,
   AdminSeniorCreate,
   AdminService,
+  AdminServiceCity,
+  AdminServiceCityCreate,
+  AdminServiceCityUpdate,
   AdminUser,
   AdminUserCreate,
   AdminUserUpdate,
@@ -611,6 +616,56 @@ export function fetchAdminNotifications(params: {
 
 export function fetchAdminAuditLogs(params: { limit: number; offset: number }): Promise<ListPage<AdminAuditLog>> {
   return getMapped('/audit/', (data) => toListPage(data, toAdminAuditLog, 'audit logs'), params);
+}
+
+export function fetchAdminServiceCities(includeInactive = false): Promise<AdminServiceCity[]> {
+  return getMapped('/cities', toAdminServiceCityList, {
+    include_inactive: includeInactive,
+  });
+}
+
+export async function createAdminServiceCity(input: AdminServiceCityCreate): Promise<AdminServiceCity> {
+  try {
+    const response = await apiClient.post('/cities', {
+      slug: input.slug,
+      label: input.label,
+      hint: input.hint ?? '',
+      tier: input.tier,
+      keywords: input.keywords ?? [],
+      min_lat: input.minLat ?? null,
+      max_lat: input.maxLat ?? null,
+      min_lng: input.minLng ?? null,
+      max_lng: input.maxLng ?? null,
+      sort_order: input.sortOrder ?? 0,
+      is_active: input.isActive ?? true,
+    });
+    return toAdminServiceCity(response.data);
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+export async function updateAdminServiceCity(
+  id: string,
+  input: AdminServiceCityUpdate,
+): Promise<AdminServiceCity> {
+  try {
+    const body: Record<string, unknown> = {};
+    if (input.label !== undefined) body.label = input.label;
+    if (input.hint !== undefined) body.hint = input.hint;
+    if (input.tier !== undefined) body.tier = input.tier;
+    if (input.keywords !== undefined) body.keywords = input.keywords;
+    if (input.minLat !== undefined) body.min_lat = input.minLat;
+    if (input.maxLat !== undefined) body.max_lat = input.maxLat;
+    if (input.minLng !== undefined) body.min_lng = input.minLng;
+    if (input.maxLng !== undefined) body.max_lng = input.maxLng;
+    if (input.sortOrder !== undefined) body.sort_order = input.sortOrder;
+    if (input.isActive !== undefined) body.is_active = input.isActive;
+    const response = await apiClient.patch(`/cities/${id}`, body);
+    return toAdminServiceCity(response.data);
+  } catch (error) {
+    throw toApiError(error);
+  }
 }
 
 export function fetchAdminMedicalRecords(seniorId: string): Promise<ListPage<MedicalRecord>> {
